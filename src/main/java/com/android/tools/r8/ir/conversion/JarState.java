@@ -3,8 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.ir.conversion;
 
-import static com.android.tools.r8.ir.conversion.JarSourceCode.getArrayElementType;
-
 import com.android.tools.r8.graph.DebugLocalInfo;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.ImmutableList;
@@ -37,9 +35,6 @@ public class JarState {
   // Type representative for the null value (non-existent but works for tracking the types here).
   public static final Type NULL_TYPE = Type.getObjectType("<null>");
 
-  // Type representative for an address type (used by JSR/RET).
-  public static final Type ADDR_TYPE = Type.getObjectType("<address>");
-
   // Typed mapping from a local slot or stack slot to a virtual register.
   public static class Slot {
     public final int register;
@@ -66,6 +61,14 @@ public class JarState {
       return isCategory1(type);
     }
 
+    public Type getArrayElementType() {
+      assert type == NULL_TYPE || type == ARRAY_TYPE || type.getSort() == Type.ARRAY;
+      if (type == JarState.NULL_TYPE) {
+        return null;
+      }
+      return getArrayElementType(type);
+    }
+
     public static boolean isCategory1(Type type) {
       return type != Type.LONG_TYPE && type != Type.DOUBLE_TYPE;
     }
@@ -88,6 +91,12 @@ public class JarState {
       }
       // In all other cases we require the two types to represent the same concrete type.
       return type.equals(other);
+    }
+
+    private static Type getArrayElementType(Type type) {
+      String desc = type.getDescriptor();
+      assert desc.charAt(0) == '[';
+      return Type.getType(desc.substring(1));
     }
 
     private static boolean isIntCompatible(int sort) {
@@ -357,9 +366,7 @@ public class JarState {
     Snapshot snapshot = targetStates.get(offset);
     assert snapshot != null;
     assert locals.length == snapshot.locals.length;
-    for (int i = 0; i < locals.length; i++) {
-      locals[i] = snapshot.locals[i];
-    }
+    System.arraycopy(snapshot.locals, 0, locals, 0, locals.length);
     stack.clear();
     stack.addAll(snapshot.stack);
     topOfStack = startOfStack + 2 * stack.size();
