@@ -55,7 +55,7 @@ import java.util.concurrent.ExecutorService;
  */
 public final class D8 {
 
-  private static final String VERSION = "v0.1.0";
+  private static final String VERSION = "v0.2.0";
   private static final int STATUS_ERROR = 1;
 
   private D8() {}
@@ -118,7 +118,7 @@ public final class D8 {
   }
 
   /** Command-line entry to D8. */
-  public static void main(String[] args) throws IOException {
+  public static void main(String[] args) {
     if (args.length == 0) {
       System.err.println(USAGE_MESSAGE);
       System.exit(STATUS_ERROR);
@@ -210,7 +210,7 @@ public final class D8 {
   private static DexApplication optimize(
       DexApplication application, AppInfo appInfo, InternalOptions options,
       Timing timing, ExecutorService executor)
-      throws IOException, ExecutionException {
+      throws IOException, ExecutionException, ApiLevelException {
     final CfgPrinter printer = options.printCfg ? new CfgPrinter() : null;
 
     IRConverter converter = new IRConverter(timing, application, appInfo, options, printer);

@@ -9,9 +9,8 @@ import subprocess
 import sys
 import utils
 
-D8_JAR = os.path.join(utils.REPO_ROOT, 'build', 'libs', 'd8.jar')
-
-def run(args, build = True, debug = True, profile = False, track_memory_file=None):
+def run(args, build = True, debug = True, profile = False,
+        track_memory_file=None):
   if build:
     gradle.RunGradle(['D8'])
   cmd = []
@@ -22,10 +21,12 @@ def run(args, build = True, debug = True, profile = False, track_memory_file=Non
     cmd.append('-ea')
   if profile:
     cmd.append('-agentlib:hprof=cpu=samples,interval=1,depth=8')
-  cmd.extend(['-jar', D8_JAR])
+  cmd.extend(['-jar', utils.D8_JAR])
   cmd.extend(args)
   utils.PrintCmd(cmd)
-  subprocess.check_call(cmd)
+  result = subprocess.check_output(cmd)
+  print(result)
+  return result
 
 def main():
   build = True

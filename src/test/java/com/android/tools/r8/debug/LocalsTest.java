@@ -470,4 +470,80 @@ public class LocalsTest extends DebugTestBase {
         checkNoLocal("t"),
         run());
   }
+
+  @Test
+  public void argumentLiveAtReturn() throws Throwable {
+    runDebugTest(
+        "Locals",
+        breakpoint("Locals", "argumentLiveAtReturn"),
+        run(),
+        checkLine(SOURCE_FILE, 248),
+        stepOver(),
+        checkLine(SOURCE_FILE, 262),
+        checkLocal("x", Value.createInt(-1)),
+        checkNoLocal("t"),
+        run());
+  }
+
+  @Test
+  public void switchRewriteToIfs() throws Throwable {
+    runDebugTest(
+        "Locals",
+        breakpoint("Locals", "switchRewriteToIfs"),
+        run(),
+        checkLine(SOURCE_FILE, 267),
+        stepOver(),
+        checkLine(SOURCE_FILE, 268),
+        checkLocal("x", Value.createInt(1)),
+        checkLocal("t", Value.createInt(2)),
+        stepOver(),
+        checkLine(SOURCE_FILE, 269),
+        checkLocal("x", Value.createInt(2)),
+        checkLocal("t", Value.createInt(2)),
+        stepOver(),
+        checkLine(SOURCE_FILE, 271),
+        checkLocal("x", Value.createInt(4)),
+        checkNoLocal("t"),
+        run());
+  }
+
+  @Test
+  public void switchRewriteToSwitches() throws Throwable {
+    runDebugTest(
+        "Locals",
+        breakpoint("Locals", "switchRewriteToSwitches"),
+        run(),
+        checkLine(SOURCE_FILE, 282),
+        stepOver(),
+        checkLine(SOURCE_FILE, 283),
+        checkLocal("x", Value.createInt(1)),
+        checkLocal("t", Value.createInt(2)),
+        stepOver(),
+        checkLine(SOURCE_FILE, 284),
+        checkLocal("x", Value.createInt(2)),
+        checkLocal("t", Value.createInt(2)),
+        stepOver(),
+        checkLine(SOURCE_FILE, 286),
+        checkLocal("x", Value.createInt(4)),
+        checkNoLocal("t"),
+        run());
+  }
+
+  @Test
+  public void regression65039701() throws Throwable {
+    runDebugTest(
+        "Locals",
+        breakpoint("Locals", "regression65039701"),
+        run(),
+        checkLine(SOURCE_FILE, 304),
+        checkLocal("createIntNotLong", Value.createBoolean(true)),
+        stepOver(),
+        checkLine(SOURCE_FILE, 305),
+        checkLocal("a"),
+        stepOver(),
+        checkLine(SOURCE_FILE, 306),
+        stepOver(),
+        checkLine(SOURCE_FILE, 308),
+        run());
+  }
 }

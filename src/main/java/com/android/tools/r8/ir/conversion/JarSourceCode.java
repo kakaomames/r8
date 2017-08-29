@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.ir.conversion;
 
+import com.android.tools.r8.ApiLevelException;
 import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.errors.CompilationError;
 import com.android.tools.r8.errors.Unreachable;
@@ -32,7 +33,9 @@ import com.android.tools.r8.ir.conversion.IRBuilder.BlockInfo;
 import com.android.tools.r8.ir.conversion.JarState.Local;
 import com.android.tools.r8.ir.conversion.JarState.Slot;
 import com.android.tools.r8.logging.Log;
+import com.android.tools.r8.utils.ThrowingBiConsumer;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceMap;
+import it.unimi.dsi.fastutil.ints.Int2ReferenceMap.Entry;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceSortedMap;
 import java.io.PrintWriter;
@@ -46,7 +49,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
-import java.util.function.BiConsumer;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -263,6 +265,7 @@ public class JarSourceCode implements SourceCode {
     // Record types for arguments.
     Int2ReferenceMap<MoveType> argumentLocals = recordArgumentTypes();
     Int2ReferenceMap<MoveType> initializedLocals = new Int2ReferenceOpenHashMap<>(argumentLocals);
+    Int2ReferenceMap<ConstType> uninitializedLocals = new Int2ReferenceOpenHashMap<>();
     // Initialize all non-argument locals to ensure safe insertion of debug-local instructions.
     for (Object o : node.localVariables) {
       LocalVariableNode local = (LocalVariableNode) o;
@@ -291,20 +294,34 @@ public class JarSourceCode implements SourceCode {
         int localRegister2 = state.writeLocal(local.index, localType);
         assert localRegister == localRegister2;
         initializedLocals.put(localRegister, moveType(localType));
-        builder.addDebugUninitialized(localRegister, constType(localType));
+        uninitializedLocals.put(localRegister, constType(localType));
       }
     }
+
+    // TODO(zerny): This is getting a little out of hands. Clean it up.
+
     // Add debug information for all locals at the initial label.
+    List<Local> locals = null;
     if (initialLabel != null) {
-      for (Local local : state.openLocals(initialLabel)) {
+      locals = state.openLocals(initialLabel);
+    }
+
+    // Build the actual argument instructions now that type and debug information is known
+    // for arguments.
+    buildArgumentInstructions(builder);
+
+    for (Entry<ConstType> entry : uninitializedLocals.int2ReferenceEntrySet()) {
+      builder.addDebugUninitialized(entry.getIntKey(), entry.getValue());
+    }
+
+    if (locals != null) {
+      for (Local local : locals) {
         if (!argumentLocals.containsKey(local.slot.register)) {
           builder.addDebugLocalStart(local.slot.register, local.info);
         }
       }
     }
-    // Build the actual argument instructions now that type and debug information is known
-    // for arguments.
-    buildArgumentInstructions(builder);
+
     if (isSynchronized()) {
       generatingMethodSynchronization = true;
       Type clazzType = Type.getType(clazz.toDescriptorString());
@@ -337,7 +354,11 @@ public class JarSourceCode implements SourceCode {
     for (Type type : parameterTypes) {
       MoveType moveType = moveType(type);
       Slot slot = state.readLocal(argumentRegister, type);
-      builder.addNonThisArgument(slot.register, moveType);
+      if (type == Type.BOOLEAN_TYPE) {
+        builder.addBooleanNonThisArgument(slot.register);
+      } else {
+        builder.addNonThisArgument(slot.register, moveType);
+      }
       argumentRegister += moveType.requiredRegisters();
     }
   }
@@ -457,7 +478,7 @@ public class JarSourceCode implements SourceCode {
   }
 
   @Override
-  public void buildInstruction(IRBuilder builder, int instructionIndex) {
+  public void buildInstruction(IRBuilder builder, int instructionIndex) throws ApiLevelException {
     if (instructionIndex == EXCEPTIONAL_SYNC_EXIT_OFFSET) {
       buildExceptionalPostlude(builder);
       return;
@@ -1773,7 +1794,7 @@ public class JarSourceCode implements SourceCode {
 
   // IR instruction building procedures.
 
-  private void build(AbstractInsnNode insn, IRBuilder builder) {
+  private void build(AbstractInsnNode insn, IRBuilder builder) throws ApiLevelException {
     switch (insn.getType()) {
       case AbstractInsnNode.INSN:
         build((InsnNode) insn, builder);
@@ -2501,7 +2522,7 @@ public class JarSourceCode implements SourceCode {
     }
   }
 
-  private void build(MethodInsnNode insn, IRBuilder builder) {
+  private void build(MethodInsnNode insn, IRBuilder builder) throws ApiLevelException {
     // Resolve the target method of the invoke.
     DexMethod method = application.getMethod(insn.owner, insn.name, insn.desc);
 
@@ -2524,8 +2545,12 @@ public class JarSourceCode implements SourceCode {
   }
 
   private void buildInvoke(
-      String methodDesc, Type methodOwner, boolean addImplicitReceiver,
-      IRBuilder builder, BiConsumer<List<MoveType>, List<Integer>> creator) {
+      String methodDesc,
+      Type methodOwner,
+      boolean addImplicitReceiver,
+      IRBuilder builder,
+      ThrowingBiConsumer<List<MoveType>, List<Integer>, ApiLevelException> creator)
+      throws ApiLevelException {
 
     // Build the argument list of the form [owner, param1, ..., paramN].
     // The arguments are in reverse order on the stack, so we pop off the parameters here.
@@ -2551,7 +2576,11 @@ public class JarSourceCode implements SourceCode {
     // Move the result to the "top of stack".
     Type returnType = Type.getReturnType(methodDesc);
     if (returnType != Type.VOID_TYPE) {
-      builder.addMoveResult(moveType(returnType), state.push(returnType));
+      if (returnType == Type.BOOLEAN_TYPE) {
+        builder.addBooleanMoveResult(moveType(returnType), state.push(returnType));
+      } else {
+        builder.addMoveResult(moveType(returnType), state.push(returnType));
+      }
     }
   }
 
@@ -2562,7 +2591,7 @@ public class JarSourceCode implements SourceCode {
     registers.add(slot.register);
   }
 
-  private void build(InvokeDynamicInsnNode insn, IRBuilder builder) {
+  private void build(InvokeDynamicInsnNode insn, IRBuilder builder) throws ApiLevelException {
     // Bootstrap method
     Handle bsmHandle = insn.bsm;
     if (bsmHandle.getTag() != Opcodes.H_INVOKESTATIC &&
@@ -2640,8 +2669,10 @@ public class JarSourceCode implements SourceCode {
       case Opcodes.H_PUTSTATIC:
         return MethodHandleType.STATIC_PUT;
       case Opcodes.H_INVOKESPECIAL:
+        assert !handle.getName().equals(Constants.INSTANCE_INITIALIZER_NAME);
+        assert !handle.getName().equals(Constants.CLASS_INITIALIZER_NAME);
         DexType owner = application.getTypeFromName(handle.getOwner());
-        if (owner == clazz || handle.getName().equals(Constants.INSTANCE_INITIALIZER_NAME)) {
+        if (owner == clazz) {
           return MethodHandleType.INVOKE_DIRECT;
         } else {
           return MethodHandleType.INVOKE_SUPER;
@@ -2762,7 +2793,7 @@ public class JarSourceCode implements SourceCode {
     builder.addSwitch(index, keys, fallthroughOffset, labelOffsets);
   }
 
-  private void build(MultiANewArrayInsnNode insn, IRBuilder builder) {
+  private void build(MultiANewArrayInsnNode insn, IRBuilder builder) throws ApiLevelException {
     // Type of the full array.
     Type arrayType = Type.getObjectType(insn.desc);
     DexType dexArrayType = application.getType(arrayType);

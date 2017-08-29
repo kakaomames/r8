@@ -64,27 +64,32 @@ import com.android.tools.r8.ir.code.Value;
 import com.android.tools.r8.ir.conversion.OptimizationFeedback;
 import com.android.tools.r8.ir.optimize.SwitchUtils.EnumSwitchInfo;
 import com.android.tools.r8.utils.InternalOptions;
-import com.android.tools.r8.utils.IteratorUtils;
 import com.android.tools.r8.utils.LongInterval;
 import com.google.common.base.Equivalence;
 import com.google.common.base.Equivalence.Wrapper;
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 import com.google.common.collect.ListMultimap;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
 import it.unimi.dsi.fastutil.ints.Int2IntArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
+import it.unimi.dsi.fastutil.ints.Int2ReferenceSortedMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntLists;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -344,11 +349,25 @@ public class CodeRewriter {
   }
 
   // TODO(sgjesse); Move this somewhere else, and reuse it for some of the other switch rewritings.
-  public static class SwitchBuilder {
+  public abstract static class InstructionBuilder<T> {
+    protected int blockNumber;
+
+    public abstract T self();
+
+    public T setBlockNumber(int blockNumber) {
+      this.blockNumber = blockNumber;
+      return self();
+    }
+  }
+
+  public static class SwitchBuilder extends InstructionBuilder<SwitchBuilder> {
     private Value value;
     private Int2ObjectSortedMap<BasicBlock> keyToTarget = new Int2ObjectAVLTreeMap<>();
     private BasicBlock fallthrough;
-    private int blockNumber;
+
+    public SwitchBuilder self() {
+      return this;
+    }
 
     public SwitchBuilder setValue(Value value) {
       this.value = value;
@@ -363,11 +382,6 @@ public class CodeRewriter {
     public SwitchBuilder setFallthrough(BasicBlock fallthrough) {
       this.fallthrough = fallthrough;
       return this;
-    }
-
-    public SwitchBuilder setBlockNumber(int blockNumber) {
-      this.blockNumber = blockNumber;
-      return  this;
     }
 
     public BasicBlock build() {
@@ -400,65 +414,134 @@ public class CodeRewriter {
     }
   }
 
+  public static class IfBuilder extends InstructionBuilder<IfBuilder> {
+    private final IRCode code;
+    private Value left;
+    private int right;
+    private BasicBlock target;
+    private BasicBlock fallthrough;
+    private int blockNumber;
+
+    public IfBuilder(IRCode code) {
+      this.code = code;
+    }
+
+    public IfBuilder self() {
+      return this;
+    }
+
+    public IfBuilder setLeft(Value left) {
+      this.left = left;
+      return  this;
+    }
+
+    public IfBuilder setRight(int right) {
+      this.right = right;
+      return  this;
+    }
+
+    public IfBuilder setTarget(BasicBlock target) {
+      this.target = target;
+      return this;
+    }
+
+    public IfBuilder setFallthrough(BasicBlock fallthrough) {
+      this.fallthrough = fallthrough;
+      return this;
+    }
+
+    public BasicBlock build() {
+      assert target != null;
+      assert fallthrough != null;
+      If newIf;
+      BasicBlock ifBlock;
+      if (right != 0) {
+        ConstNumber rightConst = code.createIntConstant(right);
+        newIf = new If(Type.EQ, ImmutableList.of(left, rightConst.dest()));
+        ifBlock = BasicBlock.createIfBlock(blockNumber, newIf, rightConst);
+      } else {
+        newIf = new If(Type.EQ, left);
+        ifBlock = BasicBlock.createIfBlock(blockNumber, newIf);
+      }
+      ifBlock.link(target);
+      ifBlock.link(fallthrough);
+      return ifBlock;
+    }
+  }
+
   /**
    * Covert the switch instruction to a sequence of if instructions checking for a specified
    * set of keys, followed by a new switch with the remaining keys.
    */
   private void convertSwitchToSwitchAndIfs(
       IRCode code, ListIterator<BasicBlock> blocksIterator, BasicBlock originalBlock,
-      InstructionListIterator iterator, Switch theSwitch, List<Integer> keysToRemove) {
+      InstructionListIterator iterator, Switch theSwitch,
+      List<IntList> switches, IntList keysToRemove) {
+
+    // Extract the information from the switch before removing it.
+    Int2ReferenceSortedMap<BasicBlock> keyToTarget = theSwitch.getKeyToTargetMap();
+    Set<Value> originalDebugValues = ImmutableSet.copyOf(theSwitch.getDebugValues());
+
+    // Keep track of the current fallthrough, starting with the original.
+    BasicBlock fallthroughBlock = theSwitch.fallthroughBlock();
+
     // Split the switch instruction into its own block and remove it.
     iterator.previous();
     BasicBlock originalSwitchBlock = iterator.split(code, blocksIterator);
     assert !originalSwitchBlock.hasCatchHandlers();
     assert originalSwitchBlock.getInstructions().size() == 1;
     blocksIterator.remove();
-
-    int nextBlockNumber = code.getHighestBlockNumber() + 1;
-
-    // Collect targets for the keys to peel off, and create a new switch instruction without
-    // these keys.
-    SwitchBuilder switchBuilder = new SwitchBuilder();
-    List<BasicBlock> peeledOffTargets = new ArrayList<>();
-    for (int i = 0; i < theSwitch.numberOfKeys(); i++) {
-      BasicBlock target = theSwitch.targetBlock(i);
-      if (!keysToRemove.contains(theSwitch.getKey(i))) {
-        switchBuilder.addKeyAndTarget(theSwitch.getKey(i), theSwitch.targetBlock(i));
-      } else {
-        peeledOffTargets.add(target);
-      }
-    }
-    assert peeledOffTargets.size() == keysToRemove.size();
-    switchBuilder.setValue(theSwitch.value());
-    switchBuilder.setFallthrough(theSwitch.fallthroughBlock());
-    switchBuilder.setBlockNumber(nextBlockNumber++);
     theSwitch.getBlock().detachAllSuccessors();
     BasicBlock block = theSwitch.getBlock().unlinkSinglePredecessor();
     assert theSwitch.getBlock().getPredecessors().size() == 0;
     assert theSwitch.getBlock().getSuccessors().size() == 0;
     assert block == originalBlock;
 
-    BasicBlock newSwitchBlock = switchBuilder.build();
+    // Collect the new blocks for adding to the block list.
+    int nextBlockNumber = code.getHighestBlockNumber() + 1;
+    LinkedList<BasicBlock> newBlocks = new LinkedList<>();
 
-    // Create if blocks for each of the peeled off keys, and link them into the graph.
-    BasicBlock predecessor = originalBlock;
-    for (int i = 0; i < keysToRemove.size(); i++) {
-      int key = keysToRemove.get(i);
-      BasicBlock peeledOffTarget = peeledOffTargets.get(i);
-      ConstNumber keyConst = code.createIntConstant(key);
-      If theIf = new If(Type.EQ, ImmutableList.of(keyConst.dest(), theSwitch.value()));
-      BasicBlock ifBlock = BasicBlock.createIfBlock(nextBlockNumber++, theIf, keyConst);
-      predecessor.link(ifBlock);
-      ifBlock.link(peeledOffTarget);
-      predecessor = ifBlock;
-      blocksIterator.add(ifBlock);
-      assert !peeledOffTarget.getPredecessors().contains(theSwitch.getBlock());
+    // Build the switch-blocks backwards, to always have the fallthrough block in hand.
+    for (int i = switches.size() - 1; i >= 0; i--) {
+      SwitchBuilder switchBuilder = new SwitchBuilder();
+      switchBuilder.setValue(theSwitch.value());
+      IntList keys = switches.get(i);
+      for (int j = 0; j < keys.size(); j++) {
+        int key = keys.getInt(j);
+        switchBuilder.addKeyAndTarget(key, keyToTarget.get(key));
+      }
+      switchBuilder
+          .setFallthrough(fallthroughBlock)
+          .setBlockNumber(nextBlockNumber++);
+      BasicBlock newSwitchBlock = switchBuilder.build();
+      newBlocks.addFirst(newSwitchBlock);
+      fallthroughBlock = newSwitchBlock;
     }
-    predecessor.link(newSwitchBlock);
-    blocksIterator.add(newSwitchBlock);
 
-    // The switch fallthrough block is still the same, and it is right after the new switch block.
-    assert newSwitchBlock.exit().fallthroughBlock() == IteratorUtils.peekNext(blocksIterator);
+    // Build the if-blocks backwards, to always have the fallthrough block in hand.
+    for (int i = keysToRemove.size() - 1; i >= 0; i--) {
+      int key = keysToRemove.getInt(i);
+      BasicBlock peeledOffTarget = keyToTarget.get(key);
+      IfBuilder ifBuilder = new IfBuilder(code);
+      ifBuilder
+          .setLeft(theSwitch.value())
+          .setRight(key)
+          .setTarget(peeledOffTarget)
+          .setFallthrough(fallthroughBlock)
+          .setBlockNumber(nextBlockNumber++);
+      BasicBlock ifBlock = ifBuilder.build();
+      newBlocks.addFirst(ifBlock);
+      fallthroughBlock = ifBlock;
+    }
+
+    // Attach the debug values from the original switch to the first of the new instructions,
+    originalDebugValues.forEach(fallthroughBlock.exit()::addDebugValue);
+
+    // Finally link the block before the original switch to the new block sequence.
+    originalBlock.link(fallthroughBlock);
+
+    // Finally add the blocks.
+    newBlocks.forEach(blocksIterator::add);
   }
 
   public void rewriteSwitch(IRCode code) {
@@ -490,16 +573,16 @@ public class CodeRewriter {
             }
           } else {
             // Split keys into outliers and sequences.
-            List<List<Integer>> sequences = new ArrayList<>();
-            List<Integer> outliers = new ArrayList<>();
+            List<IntList> sequences = new ArrayList<>();
+            IntList outliers = new IntArrayList();
 
-            List<Integer> current = new ArrayList<>();
+            IntList current = new IntArrayList();
             int[] keys = theSwitch.getKeys();
             int previousKey = keys[0];
             current.add(previousKey);
             for (int i = 1; i < keys.length; i++) {
               assert current.size() > 0;
-              assert current.get(current.size() - 1) == previousKey;
+              assert current.getInt(current.size() - 1) == previousKey;
               int key = keys[i];
               if (((long) key - (long) previousKey) > 1) {
                 if (current.size() == 1) {
@@ -507,7 +590,7 @@ public class CodeRewriter {
                 } else {
                   sequences.add(current);;
                 }
-                current = new ArrayList<>();
+                current = new IntArrayList();
               }
               current.add(key);
               previousKey = key;
@@ -518,22 +601,45 @@ public class CodeRewriter {
               sequences.add(current);
             }
 
-            // Only check for rewrite if there is one sequence and one or two outliers.
-            if (sequences.size() == 1 && outliers.size() <= 2) {
-              // Get the existing dex size for the payload (excluding the switch itself).
-              long currentSize = Switch.payloadSize(keys);
-              // Estimate the dex size of the rewritten payload and the additional if instructions.
-              long rewrittenSize = Switch.payloadSize(sequences.get(0));
+            // Get the existing dex size for the payload and switch.
+            long currentSize = Switch.payloadSize(keys) + Switch.estimatedDexSize();
+
+            // Never replace with more than 10 if/switch instructions.
+            if (outliers.size() + sequences.size() <= 10) {
+              // Calculate estimated size for splitting into ifs and switches.
+              long rewrittenSize = 0;
               for (Integer outlier : outliers) {
-                rewrittenSize += ConstNumber.estimatedDexSize(
-                    ConstType.fromMoveType(theSwitch.value().outType()), outlier);
+                if (outlier != 0) {
+                  rewrittenSize += ConstNumber.estimatedDexSize(
+                      ConstType.fromMoveType(theSwitch.value().outType()), outlier);
+                }
                 rewrittenSize += If.estimatedDexSize();
               }
-              // Rewrite if smaller.
+              for (List<Integer> sequence : sequences) {
+                rewrittenSize += Switch.payloadSize(sequence);
+              }
+              rewrittenSize += Switch.estimatedDexSize() * sequences.size();
+
               if (rewrittenSize < currentSize) {
                 convertSwitchToSwitchAndIfs(
-                    code, blocksIterator, block, iterator, theSwitch, outliers);
-                assert code.isConsistentSSA();
+                    code, blocksIterator, block, iterator, theSwitch, sequences, outliers);
+              }
+            } else if (outliers.size() > 1) {
+              // Calculate estimated size for splitting into switches (packed for the sequences
+              // and sparse for the outliers).
+              long rewrittenSize = 0;
+              for (List<Integer> sequence : sequences) {
+                rewrittenSize += Switch.payloadSize(sequence);
+              }
+              rewrittenSize += Switch.payloadSize(outliers);
+              rewrittenSize += Switch.estimatedDexSize() * (sequences.size() + 1);
+
+              if (rewrittenSize < currentSize) {
+                // Create a copy to not modify sequences.
+                List<IntList> seqs = new ArrayList<>(sequences);
+                seqs.add(outliers);
+                convertSwitchToSwitchAndIfs(
+                    code, blocksIterator, block, iterator, theSwitch, seqs, IntLists.EMPTY_LIST);
               }
             }
           }
@@ -722,7 +828,7 @@ public class CodeRewriter {
                   assert (invoke.outType() == argument.outType()) ||
                       (invoke.outType() == MoveType.OBJECT
                           && argument.outType() == MoveType.SINGLE
-                          && argument.getConstInstruction().asConstNumber().isZero());
+                          && argument.isZero());
                   invoke.outValue().replaceUsers(argument);
                   invoke.setOutValue(null);
                 }
@@ -834,7 +940,8 @@ public class CodeRewriter {
     if (exit == null) {
       return;
     }
-    Map<DexField, StaticPut> puts = Maps.newIdentityHashMap();
+    Set<StaticPut> puts = Sets.newIdentityHashSet();
+    Map<DexField, StaticPut> dominatingPuts = Maps.newIdentityHashMap();
     for (BasicBlock block : dominatorTree.dominatorBlocks(exit)) {
       InstructionListIterator iterator = block.listIterator(block.getInstructions().size());
       while (iterator.hasPrevious()) {
@@ -845,25 +952,29 @@ public class CodeRewriter {
           if (field.getHolder() == method.method.getHolder()) {
             if (put.inValue().isConstant()) {
               if ((field.type.isClassType() || field.type.isArrayType())
-                  && put.inValue().getConstInstruction().isConstNumber() &&
-                  put.inValue().getConstInstruction().asConstNumber().isZero()) {
+                  && put.inValue().isZero()) {
                 // Collect put of zero as a potential default value.
-                puts.put(put.getField(), put);
+                dominatingPuts.putIfAbsent(put.getField(), put);
+                puts.add(put);
               } else if (field.type.isPrimitiveType() || field.type == dexItemFactory.stringType) {
                 // Collect put as a potential default value.
-                puts.put(put.getField(), put);
+                dominatingPuts.putIfAbsent(put.getField(), put);
+                puts.add(put);
               }
             } else if (isClassNameConstant(method, put)) {
               // Collect put of class name constant as a potential default value.
-              puts.put(put.getField(), put);
+              dominatingPuts.putIfAbsent(put.getField(), put);
+              puts.add(put);
             }
           }
         }
         if (current.isStaticGet()) {
           // If a static field is read, any collected potential default value cannot be a
           // default value.
-          if (puts.containsKey(current.asStaticGet().getField())) {
-            puts.remove(current.asStaticGet().getField());
+          DexField field = current.asStaticGet().getField();
+          if (dominatingPuts.containsKey(field)) {
+            dominatingPuts.remove(field);
+            Iterables.removeIf(puts, put -> put.getField() == field);
           }
         }
       }
@@ -871,13 +982,13 @@ public class CodeRewriter {
 
     if (!puts.isEmpty()) {
       // Set initial values for static fields from the definitive static put instructions collected.
-      for (StaticPut put : puts.values()) {
+      for (StaticPut put : dominatingPuts.values()) {
         DexField field = put.getField();
         DexEncodedField encodedField = appInfo.definitionFor(field);
         if (field.type == dexItemFactory.stringType) {
           if (put.inValue().isConstant()) {
-            if (put.inValue().getConstInstruction().isConstNumber()) {
-              assert put.inValue().getConstInstruction().asConstNumber().isZero();
+            if (put.inValue().isConstNumber()) {
+              assert put.inValue().isZero();
               encodedField.staticValue = DexValueNull.NULL;
             } else {
               ConstString cnst = put.inValue().getConstInstruction().asConstString();
@@ -896,8 +1007,7 @@ public class CodeRewriter {
             }
           }
         } else if (field.type.isClassType() || field.type.isArrayType()) {
-          if (put.inValue().getConstInstruction().isConstNumber()
-              && put.inValue().getConstInstruction().asConstNumber().isZero()) {
+          if (put.inValue().isZero()) {
             encodedField.staticValue = DexValueNull.NULL;
           } else {
             throw new Unreachable("Unexpected default value for field type " + field.type + ".");
@@ -932,7 +1042,7 @@ public class CodeRewriter {
         InstructionListIterator iterator = block.listIterator();
         while (iterator.hasNext()) {
           Instruction current = iterator.next();
-          if (current.isStaticPut() && puts.values().contains(current.asStaticPut())) {
+          if (current.isStaticPut() && puts.contains(current.asStaticPut())) {
             iterator.remove();
             // Collect, for removal, the instruction that created the value for the static put,
             // if all users are gone. This is done even if these instructions can throw as for
@@ -972,6 +1082,7 @@ public class CodeRewriter {
     while (it.hasNext()) {
       Instruction current = it.next();
       if (current.isCheckCast()
+          && current.getLocalInfo() == null
           && current.outValue() != null && current.outValue().isUsed()
           && current.outValue().numberOfPhiUsers() == 0) {
         CheckCast checkCast = current.asCheckCast();
@@ -1020,7 +1131,7 @@ public class CodeRewriter {
         if (current.isInvoke() && current.asInvoke().requiredArgumentRegisters() > 5) {
           Invoke invoke = current.asInvoke();
           it.previous();
-          Map<ConstNumber, ConstNumber> oldToNew = new HashMap<>();
+          Map<ConstNumber, ConstNumber> oldToNew = new IdentityHashMap<>();
           for (int i = 0; i < invoke.inValues().size(); i++) {
             Value value = invoke.inValues().get(i);
             if (value.isConstNumber() && value.numberOfUsers() > 1) {
@@ -1100,9 +1211,10 @@ public class CodeRewriter {
             // Add constant into the dominator block of usages.
             insertConstantInBlock(instruction, entry.getKey());
           } else {
-            assert instruction.outValue().numberOfUsers() != 0;
             ConstNumber constNumber = instruction.asConstNumber();
             Value constantValue = instruction.outValue();
+            assert constantValue.numberOfUsers() != 0;
+            assert constantValue.numberOfUsers() == constantValue.numberOfAllUsers();
             for (Instruction user : constantValue.uniqueUsers()) {
               ConstNumber newCstNum = ConstNumber.copyOf(code, constNumber);
               InstructionListIterator iterator = user.getBlock().listIterator(user);
@@ -1110,6 +1222,7 @@ public class CodeRewriter {
               iterator.add(newCstNum);
               user.replaceValue(constantValue, newCstNum.outValue());
             }
+            constantValue.clearUsers();
           }
         }
       } else {
@@ -1432,10 +1545,16 @@ public class CodeRewriter {
         // First rewrite zero comparison.
         rewriteIfWithConstZero(block);
 
+        if (simplifyKnownBooleanCondition(dominator, block)) {
+          continue;
+        }
+
         // Simplify if conditions when possible.
         If theIf = block.exit().asIf();
         List<Value> inValues = theIf.inValues();
+
         int cond;
+
         if (inValues.get(0).isConstNumber()
             && (theIf.isZeroTest() || inValues.get(1).isConstNumber())) {
           // Zero test with a constant of comparison between between two constants.
@@ -1472,20 +1591,81 @@ public class CodeRewriter {
         BasicBlock target = theIf.targetFromCondition(cond);
         BasicBlock deadTarget =
             target == theIf.getTrueTarget() ? theIf.fallthroughBlock() : theIf.getTrueTarget();
-        List<BasicBlock> removedBlocks = block.unlink(deadTarget, dominator);
-        for (BasicBlock removedBlock : removedBlocks) {
-          if (!removedBlock.isMarked()) {
-            removedBlock.mark();
-          }
-        }
-        assert theIf == block.exit();
-        block.replaceLastInstruction(new Goto());
-        assert block.exit().isGoto();
-        assert block.exit().asGoto().getTarget() == target;
+        rewriteIfToGoto(dominator, block, theIf, target, deadTarget);
       }
     }
     code.removeMarkedBlocks();
     assert code.isConsistentSSA();
+  }
+
+
+  /* Identify simple diamond shapes converting boolean true/false to 1/0. We consider the forms:
+   *
+   *   ifeqz booleanValue       ifnez booleanValue
+   *      /        \              /        \
+   *      \        /              \        /
+   *      phi(0, 1)                phi(1, 0)
+   *
+   * which can be replaced by a fallthrough and the phi value can be replaced
+   * with the boolean value itself.
+   */
+  private boolean simplifyKnownBooleanCondition(DominatorTree dominator, BasicBlock block) {
+    If theIf = block.exit().asIf();
+    Value testValue = theIf.inValues().get(0);
+    if (theIf.isZeroTest() && testValue.knownToBeBoolean()) {
+      BasicBlock trueBlock = theIf.getTrueTarget();
+      BasicBlock falseBlock = theIf.fallthroughBlock();
+      if (trueBlock.isTrivialGoto() &&
+          falseBlock.isTrivialGoto() &&
+          trueBlock.getSuccessors().get(0) == falseBlock.getSuccessors().get(0)) {
+        BasicBlock targetBlock = trueBlock.getSuccessors().get(0);
+        if (targetBlock.getPredecessors().size() == 2) {
+          int trueIndex = targetBlock.getPredecessors().indexOf(trueBlock);
+          int falseIndex = trueIndex == 0 ? 1 : 0;
+          int deadPhis = 0;
+          // Locate the phis that have the same value as the boolean and replace them
+          // by the boolean in all users.
+          for (Phi phi : targetBlock.getPhis()) {
+            Value trueValue = phi.getOperand(trueIndex);
+            Value falseValue = phi.getOperand(falseIndex);
+            if (trueValue.isConstNumber() && falseValue.isConstNumber()) {
+              ConstNumber trueNumber = trueValue.getConstInstruction().asConstNumber();
+              ConstNumber falseNumber = falseValue.getConstInstruction().asConstNumber();
+              if ((theIf.getType() == Type.EQ &&
+                  trueNumber.isIntegerZero() &&
+                  falseNumber.isIntegerOne()) ||
+                  (theIf.getType() == Type.NE &&
+                      trueNumber.isIntegerOne() &&
+                      falseNumber.isIntegerZero())) {
+                phi.replaceUsers(testValue);
+                deadPhis++;
+              }
+            }
+          }
+          // If all phis were removed, there is no need for the diamond shape anymore
+          // and it can be rewritten to a goto to one of the branches.
+          if (deadPhis == targetBlock.getPhis().size()) {
+            rewriteIfToGoto(dominator, block, theIf, trueBlock, falseBlock);
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private void rewriteIfToGoto(DominatorTree dominator, BasicBlock block, If theIf,
+      BasicBlock target, BasicBlock deadTarget) {
+    List<BasicBlock> removedBlocks = block.unlink(deadTarget, dominator);
+    for (BasicBlock removedBlock : removedBlocks) {
+      if (!removedBlock.isMarked()) {
+        removedBlock.mark();
+      }
+    }
+    assert theIf == block.exit();
+    block.replaceLastInstruction(new Goto());
+    assert block.exit().isGoto();
+    assert block.exit().asGoto().getTarget() == target;
   }
 
   private void rewriteIfWithConstZero(BasicBlock block) {
