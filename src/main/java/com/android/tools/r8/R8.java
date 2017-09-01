@@ -7,11 +7,10 @@ import static com.android.tools.r8.R8Command.USAGE_MESSAGE;
 
 import com.android.tools.r8.dex.ApplicationReader;
 import com.android.tools.r8.dex.ApplicationWriter;
-import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.dex.Marker;
 import com.android.tools.r8.dex.Marker.Tool;
 import com.android.tools.r8.errors.CompilationError;
-import com.android.tools.r8.errors.MainDexError;
+import com.android.tools.r8.errors.DexOverflowException;
 import com.android.tools.r8.graph.AppInfo;
 import com.android.tools.r8.graph.AppInfoWithSubtyping;
 import com.android.tools.r8.graph.ClassAndMemberPublicizer;
@@ -41,6 +40,7 @@ import com.android.tools.r8.shaking.RootSetBuilder.RootSet;
 import com.android.tools.r8.shaking.SimpleClassMerger;
 import com.android.tools.r8.shaking.TreePruner;
 import com.android.tools.r8.shaking.protolite.ProtoLiteExtension;
+import com.android.tools.r8.utils.AndroidApiLevel;
 import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.CfgPrinter;
 import com.android.tools.r8.utils.FileUtils;
@@ -99,7 +99,7 @@ public class R8 {
       byte[] proguardSeedsData,
       PackageDistribution packageDistribution,
       InternalOptions options)
-      throws ExecutionException {
+      throws ExecutionException, DexOverflowException {
     try {
       Marker marker = getMarker(options);
       return new ApplicationWriter(
@@ -230,10 +230,11 @@ public class R8 {
       System.setOut(new PrintStream(ByteStreams.nullOutputStream()));
     }
     try {
-      if (options.minApiLevel >= Constants.ANDROID_O_API
+      AndroidApiLevel oLevel = AndroidApiLevel.O;
+      if (options.minApiLevel >= oLevel.getLevel()
           && !options.mainDexKeepRules.isEmpty()) {
-        throw new CompilationError("Automatic main dex list is not supported when compiling for"
-            + " android O and later (--min-api " + Constants.ANDROID_O_API + ")");
+        throw new CompilationError("Automatic main dex list is not supported when compiling for "
+            + oLevel.getName() + " and later (--min-api " + oLevel.getLevel() + ")");
       }
       DexApplication application =
           new ApplicationReader(inputApp, options, timing).read(executorService);
@@ -392,8 +393,6 @@ public class R8 {
 
       options.printWarnings();
       return new CompilationResult(androidApp, application, appInfo);
-    } catch (MainDexError mainDexError) {
-      throw new CompilationError(mainDexError.getMessageForR8());
     } catch (ExecutionException e) {
       unwrapExecutionException(e);
       throw new AssertionError(e); // unwrapping method should have thrown
@@ -562,8 +561,7 @@ public class R8 {
       cause.printStackTrace();
       System.exit(1);
     } catch (CompilationException e) {
-      System.err.println("Compilation failed: " + e.getMessage());
-      System.err.println(USAGE_MESSAGE);
+      System.err.println("Compilation failed: " + e.getMessageForR8());
       System.exit(1);
     }
   }
