@@ -8,6 +8,7 @@ import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.graph.DebugLocalInfo;
 import com.android.tools.r8.ir.code.Add;
 import com.android.tools.r8.ir.code.And;
+import com.android.tools.r8.ir.code.ArithmeticBinop;
 import com.android.tools.r8.ir.code.BasicBlock;
 import com.android.tools.r8.ir.code.DebugLocalsChange;
 import com.android.tools.r8.ir.code.IRCode;
@@ -811,6 +812,9 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
     // Go through each unhandled live interval and find a register for it.
     while (!unhandled.isEmpty()) {
       LiveIntervals unhandledInterval = unhandled.poll();
+
+      setHintToPromote2AddrInstruction(unhandledInterval);
+
       // If this interval value is the src of an argument move. Fix the registers for the
       // consecutive arguments now and add hints to the move sources. This looks forward
       // and propagate hints backwards to avoid many moves in connection with ranged invokes.
@@ -860,6 +864,31 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
       }
     }
     return true;
+  }
+
+  /*
+   * This method tries to promote arithmetic binary instruction to use the 2Addr form.
+   * To achieve this goal the output interval of the binary instruction is set with an hint
+   * that is the left interval or the right interval if possible when intervals do not overlap.
+   */
+  private void setHintToPromote2AddrInstruction(LiveIntervals unhandledInterval) {
+    if (unhandledInterval.getHint() == null &&
+        unhandledInterval.getValue().definition instanceof ArithmeticBinop) {
+      ArithmeticBinop binOp = unhandledInterval.getValue().definition.asArithmeticBinop();
+      Value left = binOp.leftValue();
+      assert left != null;
+      if (left.getLiveIntervals() != null &&
+          !left.getLiveIntervals().overlaps(unhandledInterval)) {
+        unhandledInterval.setHint(left.getLiveIntervals());
+      } else {
+        Value right = binOp.rightValue();
+        assert right != null;
+        if (binOp.isCommutative() && right.getLiveIntervals() != null &&
+            !right.getLiveIntervals().overlaps(unhandledInterval)) {
+          unhandledInterval.setHint(right.getLiveIntervals());
+        }
+      }
+    }
   }
 
   /**
@@ -989,9 +1018,6 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
   }
 
   private int getSpillRegister(LiveIntervals intervals) {
-    if (intervals.isArgumentInterval()) {
-      return intervals.getSplitParent().getRegister();
-    }
     int registerNumber = nextUnusedRegisterNumber++;
     maxRegisterNumber = registerNumber;
     if (intervals.getType() == MoveType.WIDE) {
@@ -1543,17 +1569,19 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
       LiveIntervals unhandledInterval,
       boolean needsRegisterPair,
       int candidate) {
+    List<LiveIntervals> newInactive = new ArrayList<>();
     Iterator<LiveIntervals> inactiveIterator = inactive.iterator();
     while (inactiveIterator.hasNext()) {
       LiveIntervals intervals = inactiveIterator.next();
       if ((intervals.usesRegister(candidate) ||
           (needsRegisterPair && intervals.usesRegister(candidate + 1))) &&
           intervals.overlaps(unhandledInterval)) {
-        // If these assertions trigger we have changed the way blocked parts of intervals
-        // are handled. If we ever get intervals with fixed registers in here, we need
-        // to split them before the first use in the same way that we do when spilling
-        // overlapping active intervals.
-        assert !intervals.isLinked() || intervals.isArgumentInterval();
+        if (intervals.isLinked() && !intervals.isArgumentInterval()) {
+          int nextUsePosition = intervals.firstUseAfter(unhandledInterval.getStart());
+          LiveIntervals split = intervals.splitBefore(nextUsePosition);
+          split.setRegister(intervals.getRegister());
+          newInactive.add(split);
+        }
         if (intervals.getStart() > unhandledInterval.getStart()) {
           // The inactive live intervals hasn't started yet. Clear the temporary register
           // assignment and move back to unhandled for register reassignment.
@@ -1568,6 +1596,7 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
         }
       }
     }
+    inactive.addAll(newInactive);
   }
 
   private void spillOverlappingActiveIntervals(
