@@ -130,6 +130,22 @@ public abstract class Instruction {
     debugValues.remove(value);
   }
 
+  public void removeDebugValue(Value value) {
+    assert value.getLocalInfo() != null;
+    if (debugValues != null) {
+      assert debugValues.contains(value);
+      debugValues.remove(value);
+      return;
+    }
+    assert false;
+  }
+
+  public void clearDebugValues() {
+    if (debugValues != null) {
+      debugValues.clear();
+    }
+  }
+
   /**
    * Returns the basic block containing this instruction.
    */
@@ -815,6 +831,14 @@ public abstract class Instruction {
   }
 
   public InvokePolymorphic asInvokePolymorphic() {
+    return null;
+  }
+
+  public boolean isNop() {
+    return false;
+  }
+
+  public Nop asNop() {
     return null;
   }
 
