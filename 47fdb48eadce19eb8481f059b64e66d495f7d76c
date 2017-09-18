@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "56008533_f1d35303",
+        "filename": "Android.mk",
+        "patchSetId": 3
+      },
+      "lineNbr": 15,
+      "author": {
+        "id": 1002751
+      },
+      "writtenOn": "2017-09-18T19:49:02Z",
+      "side": 1,
+      "message": "I think this needs to be d8, not d8-jar, otherwise the LOCAL_REQUIRED_MODULES below won\u0027t find it.  Two modules with the same name are OK in make as long as they are in different classes, in this case JAVA_LIBRARIES and EXECUTABLES.",
+      "revId": "47fdb48eadce19eb8481f059b64e66d495f7d76c",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
+    }
+  ]
+}
