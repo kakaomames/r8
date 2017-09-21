@@ -7,6 +7,3 @@
 -keep public class classmerging.Test {
   public static void main(...);
 }
-
-# allow access modification to enable minification
--allowaccessmodification
