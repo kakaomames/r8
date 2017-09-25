@@ -22,6 +22,30 @@
       "revId": "dc7a716775cadb5c5f3bd6292962b938068c7ed3",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": false
+    },
+    {
+      "key": {
+        "uuid": "dc7f64eb_3533d209",
+        "filename": "Android.bp",
+        "patchSetId": 2
+      },
+      "lineNbr": 1,
+      "author": {
+        "id": 1002751
+      },
+      "writtenOn": "2017-09-25T20:29:54Z",
+      "side": 1,
+      "message": "No, calling gradle from within soong or make is not supported because we can\u0027t know the dependencies to know when to rerun it.  If you want a gradle build you can run gradle directly on the build servers and check in the results as a prebuilt.",
+      "parentUuid": "46f4db11_e6932479",
+      "range": {
+        "startLine": 1,
+        "startChar": 0,
+        "endLine": 1,
+        "endChar": 16
+      },
+      "revId": "dc7a716775cadb5c5f3bd6292962b938068c7ed3",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
     }
   ]
 }
