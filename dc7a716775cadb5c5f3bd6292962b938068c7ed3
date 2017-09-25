@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "46f4db11_e6932479",
+        "filename": "Android.bp",
+        "patchSetId": 2
+      },
+      "lineNbr": 1,
+      "author": {
+        "id": 1080224
+      },
+      "writtenOn": "2017-09-25T20:27:04Z",
+      "side": 1,
+      "message": "Is it possible to use Gradle in Soong?\n\nShould I write a genrule to do that?",
+      "range": {
+        "startLine": 1,
+        "startChar": 0,
+        "endLine": 1,
+        "endChar": 16
+      },
+      "revId": "dc7a716775cadb5c5f3bd6292962b938068c7ed3",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
+    }
+  ]
+}
