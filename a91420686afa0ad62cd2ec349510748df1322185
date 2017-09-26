@@ -22,6 +22,76 @@
       "revId": "a91420686afa0ad62cd2ec349510748df1322185",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": false
+    },
+    {
+      "key": {
+        "uuid": "0ce3fa82_ad0dca6c",
+        "filename": "Android.mk",
+        "patchSetId": 1
+      },
+      "lineNbr": 8,
+      "author": {
+        "id": 1002751
+      },
+      "writtenOn": "2017-09-26T17:40:56Z",
+      "side": 1,
+      "message": "Use SRC_FILES :\u003d to make sure it evaluates immediately. It\u0027s probably not the problem, since it should get evaluated when it is used on the next line.\n\nMaybe you need $(LOCAL_PATH)/ instead of $(LOCAL_PATH)?",
+      "parentUuid": "c488e01a_d0c535f7",
+      "range": {
+        "startLine": 8,
+        "startChar": 0,
+        "endLine": 8,
+        "endChar": 9
+      },
+      "revId": "a91420686afa0ad62cd2ec349510748df1322185",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
+    },
+    {
+      "key": {
+        "uuid": "bdf8b094_a2790673",
+        "filename": "Android.mk",
+        "patchSetId": 1
+      },
+      "lineNbr": 9,
+      "author": {
+        "id": 1002751
+      },
+      "writtenOn": "2017-09-26T17:40:56Z",
+      "side": 1,
+      "message": "The build must never write to the source tree, you can set LOCAL_MODULE, LOCAL_MODULE_CLASS, LOCAL_IS_HOST_MODULE and then use $(call local-interemdiates-dir) to get a directory in out that you can use.",
+      "range": {
+        "startLine": 9,
+        "startChar": 0,
+        "endLine": 9,
+        "endChar": 37
+      },
+      "revId": "a91420686afa0ad62cd2ec349510748df1322185",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "a387586a_1a65b8f7",
+        "filename": "Android.mk",
+        "patchSetId": 1
+      },
+      "lineNbr": 10,
+      "author": {
+        "id": 1002751
+      },
+      "writtenOn": "2017-09-26T17:40:56Z",
+      "side": 1,
+      "message": "Variables in recipes won\u0027t be evaluated until the very end, so if anyone else uses BUILDER :\u003d they will clobber the value seen here (but not where it is used on line 9).  Use a rule-local variable:\n\n$(LOCAL_PATH)/build/libs/compatdx.jar: PRIVATE_BUILDER :\u003d $(BUILDER)",
+      "range": {
+        "startLine": 10,
+        "startChar": 2,
+        "endLine": 10,
+        "endChar": 12
+      },
+      "revId": "a91420686afa0ad62cd2ec349510748df1322185",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
     }
   ]
 }
