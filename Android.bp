@@ -1,15 +1,25 @@
 java_binary_host {
     name: "d8",
     wrapper: "etc/d8",
-    manifest: "manifest.txt",
+    manifest: "manifest_d8.txt",
     srcs: ["src/main/**/*.java"],
     static_libs: [
-        "d8-support",
+        "r8-support",
+    ],
+}
+
+java_binary_host {
+    name: "r8",
+    wrapper: "etc/r8",
+    manifest: "manifest_r8.txt",
+    srcs: ["src/main/**/*.java"],
+    static_libs: [
+        "r8-support",
     ],
 }
 
 java_import_host {
-    name: "d8-support",
+    name: "r8-support",
     jars: [
         "deps/asm-6.0_BETA.jar",
         "deps/asm-commons-6.0_BETA.jar",
