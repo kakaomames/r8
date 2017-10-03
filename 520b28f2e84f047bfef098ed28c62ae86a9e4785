@@ -16,6 +16,24 @@
       "revId": "520b28f2e84f047bfef098ed28c62ae86a9e4785",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "392f5610_b5867c96",
+        "filename": "Android.bp",
+        "patchSetId": 1
+      },
+      "lineNbr": 15,
+      "author": {
+        "id": 1080224
+      },
+      "writtenOn": "2017-10-03T21:10:55Z",
+      "side": 1,
+      "message": "Yes, they are the same.\n\nDone.",
+      "parentUuid": "88853f88_3a9d0651",
+      "revId": "520b28f2e84f047bfef098ed28c62ae86a9e4785",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
     }
   ]
 }
