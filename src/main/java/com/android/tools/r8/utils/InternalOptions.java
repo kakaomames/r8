@@ -3,7 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.utils;
 
-import com.android.tools.r8.dex.Constants;
+import com.android.tools.r8.DiagnosticsHandler;
 import com.android.tools.r8.dex.Marker;
 import com.android.tools.r8.errors.CompilationError;
 import com.android.tools.r8.errors.InvalidDebugInfoException;
@@ -81,7 +81,7 @@ public class InternalOptions {
   }
 
   public List<String> methodsFilter = ImmutableList.of();
-  public int minApiLevel = Constants.DEFAULT_ANDROID_API;
+  public int minApiLevel = AndroidApiLevel.getDefault().getLevel();
   // Skipping min_api check and compiling an intermediate result intended for later merging.
   public boolean intermediate = false;
   public List<String> logArgumentsFilter = ImmutableList.of();
@@ -125,6 +125,8 @@ public class InternalOptions {
   public boolean skipReadingDexCode = false;
 
   public Path proguardMapOutput = null;
+
+  public DiagnosticsHandler diagnosticsHandler = new DefaultDiagnosticsHandler();
 
   public void warningInvalidDebugInfo(DexEncodedMethod method, InvalidDebugInfoException e) {
     warningInvalidDebugInfoCount++;

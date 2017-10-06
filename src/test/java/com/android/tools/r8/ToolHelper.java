@@ -16,6 +16,7 @@ import com.android.tools.r8.shaking.FilteredClassPath;
 import com.android.tools.r8.shaking.ProguardConfiguration;
 import com.android.tools.r8.shaking.ProguardConfigurationParser;
 import com.android.tools.r8.shaking.ProguardRuleParserException;
+import com.android.tools.r8.utils.AndroidApiLevel;
 import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.InternalOptions;
 import com.android.tools.r8.utils.ListUtils;
@@ -31,6 +32,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,7 +66,7 @@ public class ToolHelper {
   public final static String PATH_SEPARATOR = File.pathSeparator;
 
   private static final String ANDROID_JAR_PATTERN = "third_party/android_jar/lib-v%d/android.jar";
-  private static final int DEFAULT_MIN_SDK = Constants.ANDROID_I_API;
+  private static final int DEFAULT_MIN_SDK = AndroidApiLevel.I.getLevel();
 
   public enum DexVm {
     ART_4_4_4("4.4.4"),
@@ -329,17 +331,17 @@ public class ToolHelper {
   }
 
   public static String getDefaultAndroidJar() {
-    return getAndroidJar(Constants.DEFAULT_ANDROID_API);
+    return getAndroidJar(AndroidApiLevel.getDefault().getLevel());
   }
 
   public static String getAndroidJar(int minSdkVersion) {
     return String.format(
         ANDROID_JAR_PATTERN,
-        minSdkVersion == Constants.DEFAULT_ANDROID_API ? DEFAULT_MIN_SDK : minSdkVersion);
+        minSdkVersion == AndroidApiLevel.getDefault().getLevel() ? DEFAULT_MIN_SDK : minSdkVersion);
   }
 
   public static Path getJdwpTestsJarPath(int minSdk) {
-    if (minSdk >= Constants.ANDROID_N_API) {
+    if (minSdk >= AndroidApiLevel.N.getLevel()) {
       return Paths.get("third_party", "jdwp-tests", "apache-harmony-jdwp-tests-host.jar");
     } else {
       return Paths.get(ToolHelper.BUILD_DIR, "libs", "jdwp-tests-preN.jar");
@@ -417,11 +419,11 @@ public class ToolHelper {
   public static int getMinApiLevelForDexVm(DexVm dexVm) {
     switch (dexVm) {
       case ART_DEFAULT:
-        return Constants.ANDROID_O_API;
+        return AndroidApiLevel.O.getLevel();
       case ART_7_0_0:
-        return Constants.ANDROID_N_API;
+        return AndroidApiLevel.N.getLevel();
       default:
-        return Constants.DEFAULT_ANDROID_API;
+        return AndroidApiLevel.getDefault().getLevel();
     }
   }
 
@@ -816,6 +818,23 @@ public class ToolHelper {
       builder.append("\n");
       return builder.toString();
     }
+  }
+
+  // Process.pid() is added in Java 9. Until we use Java 9 this can be used on Linux and Mac OS.
+  // https://docs.oracle.com/javase/9/docs/api/java/lang/Process.html#pid--
+  private static synchronized long getPidOfProcess(Process p) {
+    long pid = -1;
+    try {
+      if (p.getClass().getName().equals("java.lang.UNIXProcess")) {
+        Field f = p.getClass().getDeclaredField("pid");
+        f.setAccessible(true);
+        pid = f.getLong(p);
+        f.setAccessible(false);
+      }
+    } catch (Exception e) {
+      pid = -1;
+    }
+    return pid;
   }
 
   public static ProcessResult runProcess(ProcessBuilder builder) throws IOException {
