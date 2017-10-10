@@ -8,6 +8,7 @@ import static com.android.tools.r8.utils.FileUtils.isClassFile;
 import static com.android.tools.r8.utils.FileUtils.isDexFile;
 import static com.android.tools.r8.utils.FileUtils.isVDexFile;
 
+import com.android.tools.r8.ArchiveClassFileProvider;
 import com.android.tools.r8.ClassFileResourceProvider;
 import com.android.tools.r8.Resource;
 import com.android.tools.r8.Resource.Kind;
@@ -778,7 +779,7 @@ public class AndroidApp {
         throw new FileNotFoundException("Non-existent input file: " + file);
       }
       if (isArchive(file)) {
-        providerList.add(PreloadedClassFileProvider.fromArchive(classPath));
+        providerList.add(ArchiveClassFileProvider.fromArchive(classPath));
       } else if (Files.isDirectory(file) ) {
         // This is only used for D8 incremental compilation.
         assert classPath.isUnfiltered();

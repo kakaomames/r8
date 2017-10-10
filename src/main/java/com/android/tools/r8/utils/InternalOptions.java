@@ -86,6 +86,8 @@ public class InternalOptions {
   public boolean intermediate = false;
   public List<String> logArgumentsFilter = ImmutableList.of();
 
+  // Flag to turn on/off desugaring in D8/R8.
+  public boolean enableDesugaring = true;
   // Defines interface method rewriter behavior.
   public OffOrAuto interfaceMethodDesugaring = OffOrAuto.Auto;
   // Defines try-with-resources rewriter behavior.
@@ -101,6 +103,8 @@ public class InternalOptions {
   public String printCfgFile;
   public Path printMainDexListFile;
   public boolean ignoreMissingClasses = false;
+  // EXPERIMENTAL flag to get behaviour as close to Proguard as possible.
+  public boolean forceProguardCompatibility = false;
   public boolean skipMinification = false;
   public boolean disableAssertions = true;
   public boolean debugKeepRules = false;
@@ -136,27 +140,31 @@ public class InternalOptions {
     boolean printed = false;
     boolean printOutdatedToolchain = false;
     if (warningInvalidParameterAnnotations != null) {
-      System.out.println("Warning: " + warningInvalidParameterAnnotations);
+      diagnosticsHandler.warning(
+          new StringDiagnostic(warningInvalidParameterAnnotations));
       printed = true;
     }
     if (warningInvalidDebugInfoCount > 0) {
-      System.out.println("Warning: stripped invalid locals information from "
+      diagnosticsHandler.warning(
+          new StringDiagnostic("Stripped invalid locals information from "
           + warningInvalidDebugInfoCount
-          + (warningInvalidDebugInfoCount == 1 ? " method." : " methods."));
+          + (warningInvalidDebugInfoCount == 1 ? " method." : " methods.")));
       printed = true;
       printOutdatedToolchain = true;
     }
     if (warningMissingEnclosingMember) {
-      System.out.println(
-          "Warning: InnerClass annotations are missing corresponding EnclosingMember annotations."
-              + " Such InnerClass annotations are ignored.");
+      diagnosticsHandler.warning(
+          new StringDiagnostic(
+              "InnerClass annotations are missing corresponding EnclosingMember annotations."
+                  + " Such InnerClass annotations are ignored."));
       printed = true;
       printOutdatedToolchain = true;
     }
     if (printOutdatedToolchain) {
-      System.out.println(
-          "Some warnings are typically a sign of using an outdated Java toolchain."
-              + " To fix, recompile the source with an updated toolchain.");
+      diagnosticsHandler.warning(
+          new StringDiagnostic(
+              "Some warnings are typically a sign of using an outdated Java toolchain."
+                  + " To fix, recompile the source with an updated toolchain."));
     }
     return printed;
   }
@@ -340,6 +348,10 @@ public class InternalOptions {
 
   public boolean canUseInvokePolymorphic() {
     return minApiLevel >= AndroidApiLevel.O.getLevel();
+  }
+
+  public boolean canUseConstantMethodHandle() {
+    return minApiLevel >= AndroidApiLevel.P.getLevel();
   }
 
   public boolean canUseInvokeCustom() {

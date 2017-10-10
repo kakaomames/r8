@@ -4,8 +4,8 @@ build/
 android-data*/
 tests/2016-12-19/art.tar.gz
 tests/2016-12-19/art
-tests/2017-07-27/art.tar.gz
-tests/2017-07-27/art
+tests/2017-10-04/art.tar.gz
+tests/2017-10-04/art
 tmp/
 tools/*.pyc
 tools/*/art
@@ -54,6 +54,8 @@ third_party/framework
 third_party/framework.tar.gz
 third_party/goyt
 third_party/goyt.tar.gz
+third_party/ddmlib
+third_party/ddmlib.tar.gz
 src/test/jack/ub-jack
 gradle-app.setting
 gradlew

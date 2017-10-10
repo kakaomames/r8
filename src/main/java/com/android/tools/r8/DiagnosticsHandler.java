@@ -6,21 +6,9 @@ package com.android.tools.r8;
 /**
  * A DiagnosticsHandler can be provided to customize handling of diagnostics information.
  *
- * <p>During compilation the error, warning and info methods will be called.
+ * <p>During compilation the warning and info methods will be called.
  */
 public interface DiagnosticsHandler {
-
-  /**
-   * Handle error diagnostics.
-   *
-   * <p>By default this throws the exception.
-   *
-   * @param error CompilationException containing error information.
-   * @throws CompilationException
-   */
-  default void error(CompilationException error) throws CompilationException {
-    throw error;
-  }
 
   /**
    * Handle warning diagnostics.
@@ -28,7 +16,7 @@ public interface DiagnosticsHandler {
    * @param warning Diagnostic containing warning information.
    */
   default void warning(Diagnostic warning) {
-    System.err.println(warning.toString());
+    System.err.println(warning.getDiagnosticMessage());
   }
 
   /**
@@ -37,6 +25,6 @@ public interface DiagnosticsHandler {
    * @param info Diagnostic containing the information.
    */
   default void info(Diagnostic info) {
-    System.out.println(info.toString());
+    System.out.println(info.getDiagnosticMessage());
   }
 }

@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.shaking;
 
+import com.android.tools.r8.CompilationException;
 import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.graph.DexAccessFlags;
 import com.android.tools.r8.graph.DexField;
@@ -50,7 +51,6 @@ public class ProguardConfigurationParser {
           "invokebasemethod");
   private static final List<String> ignoredClassDescriptorOptions = ImmutableList
       .of("isclassnamestring",
-          "identifiernamestring",
           "whyarenotsimple");
 
   private static final List<String> warnedSingleArgOptions = ImmutableList
@@ -77,12 +77,13 @@ public class ProguardConfigurationParser {
     return configurationBuilder;
   }
 
-  public ProguardConfiguration getConfig() throws ProguardRuleParserException {
-    if (configurationBuilder.isUseUniqueClassMemberNames()
+  public ProguardConfiguration getConfig()
+      throws ProguardRuleParserException, CompilationException {
+    if (configurationBuilder.isKeepParameterNames()
         && configurationBuilder.isObfuscating()) {
-      // The flag -useuniqueulassmembernames has only effect when minifying, so ignore it if we
+      // The flag -keepparameternames has only effect when minifying, so ignore it if we
       // are not.
-      throw new ProguardRuleParserException("-useuniqueulassmembernames is not supported");
+      throw new ProguardRuleParserException("-keepparameternames is not supported");
     }
 
     return configurationBuilder.build();
@@ -156,6 +157,8 @@ public class ProguardConfigurationParser {
       } else if (acceptString("keeppackagenames")) {
         ProguardKeepPackageNamesRule rule = parseKeepPackageNamesRule();
         configurationBuilder.addRule(rule);
+      } else if (acceptString("keepparameternames")) {
+        configurationBuilder.setKeepParameterNames(true);
       } else if (acceptString("checkdiscard")) {
         ProguardCheckDiscardRule rule = parseCheckDiscardRule();
         configurationBuilder.addRule(rule);
@@ -189,11 +192,12 @@ public class ProguardConfigurationParser {
       } else if (acceptString("ignorewarnings")) {
         configurationBuilder.setIgnoreWarnings(true);
       } else if (acceptString("dontwarn")) {
-        do {
-          ProguardTypeMatcher pattern = ProguardTypeMatcher.create(parseClassName(),
-              ClassOrType.CLASS, dexItemFactory);
-          configurationBuilder.addDontWarnPattern(pattern);
-        } while (acceptChar(','));
+        if (isOptionalArgumentGiven()) {
+          configurationBuilder.setDontWarnPatterns(parseClassNames());
+        } else {
+          configurationBuilder.setDontWarnPatterns(
+              ProguardClassNameList.singletonList(ProguardTypeMatcher.defaultAllMatcher()));
+        }
       } else if (acceptString("repackageclasses")) {
         if (configurationBuilder.getPackageObfuscationMode() == PackageObfuscationMode.FLATTEN) {
           warnOverridingOptions("repackageclasses", "flattenpackagehierarchy");
@@ -266,6 +270,18 @@ public class ProguardConfigurationParser {
         configurationBuilder.addRule(rule);
       } else if (acceptString("useuniqueclassmembernames")) {
         configurationBuilder.setUseUniqueClassMemberNames(true);
+      } else if (acceptString("adaptclassstrings")) {
+        if (isOptionalArgumentGiven()) {
+          configurationBuilder.addRule(parseAdaptClassStrings());
+        } else {
+          configurationBuilder.addRule(ProguardIdentifierNameStringRule.defaultAllRule());
+        }
+        // TODO(b/36799092): warn until it is fully implemented.
+        warnIgnoringOptions("adaptclassstrings");
+      } else if (acceptString("identifiernamestring")) {
+        configurationBuilder.addRule(parseIdentifierNameStringRule());
+        // TODO(b/36799092): warn until it is fully implemented.
+        warnIgnoringOptions("identifiernamestring");
       } else {
         throw parseError("Unknown option");
       }
@@ -352,11 +368,7 @@ public class ProguardConfigurationParser {
         }
         try {
           ProguardKeepRule.Builder keepRuleBuilder = ProguardKeepRule.builder();
-          parseClassFlagsAndAnnotations(keepRuleBuilder);
-          keepRuleBuilder.setClassType(parseClassType());
-          keepRuleBuilder.setClassNames(parseClassNames());
-          parseInheritance(keepRuleBuilder);
-          parseMemberRules(keepRuleBuilder, true);
+          parseClassSpec(keepRuleBuilder, true);
           return true;
         } catch (ProguardRuleParserException e) {
           System.out.println(e);
@@ -438,6 +450,22 @@ public class ProguardConfigurationParser {
     private ProguardAlwaysInlineRule parseAlwaysInlineRule()
         throws ProguardRuleParserException {
       ProguardAlwaysInlineRule.Builder keepRuleBuilder = ProguardAlwaysInlineRule.builder();
+      parseClassSpec(keepRuleBuilder, false);
+      return keepRuleBuilder.build();
+    }
+
+    private ProguardIdentifierNameStringRule parseAdaptClassStrings()
+        throws ProguardRuleParserException {
+      ProguardIdentifierNameStringRule.Builder keepRuleBuilder =
+          ProguardIdentifierNameStringRule.builder();
+      keepRuleBuilder.setClassNames(parseClassNames());
+      return keepRuleBuilder.build();
+    }
+
+    private ProguardIdentifierNameStringRule parseIdentifierNameStringRule()
+        throws ProguardRuleParserException {
+      ProguardIdentifierNameStringRule.Builder keepRuleBuilder =
+          ProguardIdentifierNameStringRule.builder();
       parseClassSpec(keepRuleBuilder, false);
       return keepRuleBuilder.build();
     }

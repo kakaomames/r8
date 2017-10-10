@@ -14,6 +14,7 @@ import com.android.tools.r8.graph.PresortedComparable;
 import com.android.tools.r8.logging.Log;
 import com.android.tools.r8.shaking.Enqueuer.AppInfoWithLiveness;
 import com.android.tools.r8.utils.InternalOptions;
+import com.android.tools.r8.utils.StringDiagnostic;
 import com.google.common.collect.Sets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,10 +42,12 @@ public class TreePruner {
   public DexApplication run() {
     application.timing.begin("Pruning application...");
     if (options.debugKeepRules && !options.skipMinification) {
-      System.out.println(
-          "NOTE: Debugging keep rules on a minified build might yield broken builds, as\n"
-              + "      minification also depends on the used keep rules. We recommend using\n"
-              + "      --skip-minification.");
+
+      options.diagnosticsHandler.info(
+          new StringDiagnostic(
+              "Debugging keep rules on a minified build might yield broken builds, as "
+                  + "minification also depends on the used keep rules. We recommend using "
+                  + "--skip-minification."));
     }
     DexApplication result;
     try {
@@ -73,7 +76,7 @@ public class TreePruner {
       } else {
         newClasses.add(clazz);
         if (!appInfo.instantiatedTypes.contains(clazz.type) &&
-            (!options.debugKeepRules || !hasDefaultConstructor(clazz))) {
+            (!options.debugKeepRules || !clazz.hasDefaultInitializer())) {
           // The class is only needed as a type but never instantiated. Make it abstract to reflect
           // this.
           if (clazz.accessFlags.isFinal()) {
@@ -97,15 +100,6 @@ public class TreePruner {
       }
     }
     return newClasses;
-  }
-
-  private boolean hasDefaultConstructor(DexProgramClass clazz) {
-    for (DexEncodedMethod method : clazz.directMethods()) {
-      if (isDefaultConstructor(method)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private <S extends PresortedComparable<S>, T extends KeyedDexItem<S>> int firstUnreachableIndex(

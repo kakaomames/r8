@@ -31,8 +31,8 @@ import com.android.tools.r8.shaking.AnnotationRemover;
 import com.android.tools.r8.shaking.DiscardedChecker;
 import com.android.tools.r8.shaking.Enqueuer;
 import com.android.tools.r8.shaking.MainDexListBuilder;
+import com.android.tools.r8.shaking.ProguardClassNameList;
 import com.android.tools.r8.shaking.ProguardRuleParserException;
-import com.android.tools.r8.shaking.ProguardTypeMatcher;
 import com.android.tools.r8.shaking.ProguardTypeMatcher.MatchSpecificType;
 import com.android.tools.r8.shaking.ReasonPrinter;
 import com.android.tools.r8.shaking.RootSetBuilder;
@@ -45,6 +45,7 @@ import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.CfgPrinter;
 import com.android.tools.r8.utils.FileUtils;
 import com.android.tools.r8.utils.InternalOptions;
+import com.android.tools.r8.utils.StringDiagnostic;
 import com.android.tools.r8.utils.ThreadUtils;
 import com.android.tools.r8.utils.Timing;
 import com.google.common.io.ByteStreams;
@@ -152,15 +153,15 @@ public class R8 {
   }
 
   private Set<DexType> filterMissingClasses(Set<DexType> missingClasses,
-      Set<ProguardTypeMatcher> dontWarnPatterns) {
+      ProguardClassNameList dontWarnPatterns) {
     Set<DexType> result = new HashSet<>(missingClasses);
-    for (ProguardTypeMatcher matcher : dontWarnPatterns) {
+    dontWarnPatterns.forEachTypeMatcher(matcher -> {
       if (matcher instanceof MatchSpecificType) {
         result.remove(((MatchSpecificType) matcher).type);
       } else {
         result.removeIf(matcher::matches);
       }
-    }
+    });
     return result;
   }
 
@@ -206,19 +207,21 @@ public class R8 {
         missingClasses = filterMissingClasses(
             missingClasses, options.proguardConfiguration.getDontWarnPatterns());
         if (!missingClasses.isEmpty()) {
-          System.err.println();
-          System.err.println("WARNING, some classes are missing:");
-          missingClasses.forEach(clazz -> {
-            System.err.println(" - " + clazz.toSourceString());
-          });
+          missingClasses.forEach(
+              clazz -> {
+                options.diagnosticsHandler.warning(
+                    new StringDiagnostic("Missing class: " + clazz.toSourceString()));
+              });
           if (!options.ignoreMissingClasses) {
             throw new CompilationError(
                 "Shrinking can't be performed because some library classes are missing.");
           }
         }
-        rootSet = new RootSetBuilder(application, appInfo, options.proguardConfiguration.getRules())
-            .run(executorService);
-        Enqueuer enqueuer = new Enqueuer(appInfo);
+        rootSet =
+            new RootSetBuilder(
+                    application, appInfo, options.proguardConfiguration.getRules(), options)
+                .run(executorService);
+        Enqueuer enqueuer = new Enqueuer(appInfo, options);
         enqueuer.addExtension(new ProtoLiteExtension(appInfo));
         appInfo = enqueuer.traceApplication(rootSet, timing);
         if (options.proguardConfiguration.isPrintSeeds()) {
@@ -279,10 +282,11 @@ public class R8 {
 
       if (!options.mainDexKeepRules.isEmpty()) {
         appInfo = new AppInfoWithSubtyping(application);
-        Enqueuer enqueuer = new Enqueuer(appInfo);
+        Enqueuer enqueuer = new Enqueuer(appInfo, options);
         // Lets find classes which may have code executed before secondary dex files installation.
         RootSet mainDexRootSet =
-            new RootSetBuilder(application, appInfo, options.mainDexKeepRules).run(executorService);
+            new RootSetBuilder(application, appInfo, options.mainDexKeepRules, options)
+                .run(executorService);
         Set<DexType> mainDexBaseClasses = enqueuer.traceMainDex(mainDexRootSet, timing);
 
         // Calculate the automatic main dex list according to legacy multidex constraints.
@@ -297,7 +301,7 @@ public class R8 {
       if (options.useTreeShaking || !options.skipMinification) {
         timing.begin("Post optimization code stripping");
         try {
-          Enqueuer enqueuer = new Enqueuer(appInfo);
+          Enqueuer enqueuer = new Enqueuer(appInfo, options);
           appInfo = enqueuer.traceApplication(rootSet, timing);
           if (options.useTreeShaking) {
             TreePruner pruner = new TreePruner(application, appInfo.withLiveness(), options);
@@ -316,7 +320,7 @@ public class R8 {
       // Only perform discard-checking if tree-shaking is turned on.
       if (options.useTreeShaking && !rootSet.checkDiscarded.isEmpty()
           && options.useDiscardedChecker) {
-        new DiscardedChecker(rootSet, application).run();
+        new DiscardedChecker(rootSet, application, options).run();
       }
 
       timing.begin("Minification");
@@ -394,9 +398,6 @@ public class R8 {
    *
    * <p>The R8 API is intentionally limited and should "do the right thing" given a command. If this
    * API does not suffice please contact the R8 team.
-   *
-   * <p>If the R8Command contains a DiagnosticsHandler that does not throw a CompilationException
-   * on error this method returns null if the run fails.
    *
    * @param command R8 command.
    * @return the compilation result.
@@ -478,9 +479,6 @@ public class R8 {
    * <p>The R8 API is intentionally limited and should "do the right thing" given a command. If this
    * API does not suffice please contact the R8 team.
    *
-   * <p>If the R8Command contains a DiagnosticsHandler that does not throw a CompilationException
-   * on error this method returns null if the run fails.
-   *
    * @param command R8 command.
    * @param executor executor service from which to get threads for multi-threaded processing.
    * @return the compilation result.
@@ -488,15 +486,10 @@ public class R8 {
   public static AndroidApp run(R8Command command, ExecutorService executor)
       throws IOException, CompilationException {
     InternalOptions options = command.getInternalOptions();
-    try {
-      AndroidApp outputApp =
-          runForTesting(command.getInputApp(), options, executor).androidApp;
-      writeOutputs(command, options, outputApp);
-      return outputApp;
-    } catch (CompilationException e) {
-      options.diagnosticsHandler.error(e);
-      return null;
-    }
+    AndroidApp outputApp =
+        runForTesting(command.getInputApp(), options, executor).androidApp;
+    writeOutputs(command, options, outputApp);
+    return outputApp;
   }
 
   private static void run(String[] args)

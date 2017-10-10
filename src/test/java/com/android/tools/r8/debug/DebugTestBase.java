@@ -10,7 +10,7 @@ import com.android.tools.r8.R8Command;
 import com.android.tools.r8.ToolHelper;
 import com.android.tools.r8.ToolHelper.ArtCommandBuilder;
 import com.android.tools.r8.ToolHelper.DexVm;
-import com.android.tools.r8.dex.Constants;
+import com.android.tools.r8.ToolHelper.DexVm.Version;
 import com.android.tools.r8.shaking.ProguardConfiguration;
 import com.android.tools.r8.shaking.ProguardRuleParserException;
 import com.android.tools.r8.utils.AndroidApiLevel;
@@ -37,6 +37,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.apache.harmony.jpda.tests.framework.TestErrorException;
 import org.apache.harmony.jpda.tests.framework.jdwp.CommandPacket;
 import org.apache.harmony.jpda.tests.framework.jdwp.Event;
 import org.apache.harmony.jpda.tests.framework.jdwp.EventBuilder;
@@ -92,8 +93,6 @@ public abstract class DebugTestBase {
 
   // Set to true to enable verbose logs
   private static final boolean DEBUG_TESTS = false;
-
-  private static final List<DexVm> UNSUPPORTED_ART_VERSIONS = ImmutableList.of();
 
   private static final Path JDWP_JAR = ToolHelper
       .getJdwpTestsJarPath(ToolHelper.getMinApiLevelForDexVm(ToolHelper.getDexVm()));
@@ -288,9 +287,9 @@ public abstract class DebugTestBase {
     // Skip test due to unsupported runtime.
     Assume.assumeTrue("Skipping test " + testName.getMethodName() + " because ART is not supported",
         ToolHelper.artSupported());
-    Assume.assumeFalse(
-        "Skipping failing test " + testName.getMethodName() + " for runtime " + ToolHelper
-            .getDexVm(), UNSUPPORTED_ART_VERSIONS.contains(ToolHelper.getDexVm()));
+    Assume.assumeTrue("Skipping test " + testName.getMethodName()
+            + " because debug tests are not yet supported on Windows",
+        !ToolHelper.isWindows());
 
     String[] paths = new String[extraPaths.size() + 2];
     int indexPath = 0;
@@ -438,7 +437,7 @@ public abstract class DebugTestBase {
       // when breaking in <clinit>. Last known good version is 7.0.0.
       Assume.assumeTrue(
           "Skipping test " + testName.getMethodName() + " because ART version is not supported",
-          isRunningJava() || ToolHelper.getDexVm().isOlderThanOrEqual(DexVm.ART_7_0_0));
+          isRunningJava() || ToolHelper.getDexVm().getVersion().isOlderThanOrEqual(Version.V7_0_0));
       checkStaticField(className, fieldName, fieldSignature, expectedValue);
     });
   }
@@ -509,7 +508,24 @@ public abstract class DebugTestBase {
             if (DEBUG_TESTS) {
               logWriter.println("Process command " + command.toString());
             }
-            command.perform(this);
+            try {
+              command.perform(this);
+            } catch (TestErrorException e) {
+              boolean ignoreException = false;
+              if (ToolHelper.getDexVm().getVersion() == Version.V4_4_4) {
+                // Dalvik has flaky synchronization issue on shutdown. The workaround is to ignore
+                // the exception if and only if we know that it's the final resume command.
+                if (debuggeeState == null && commandsQueue.isEmpty()) {
+                  // We should receive the VMDeath event and transition to the Exit state here.
+                  processEvents();
+                  assert state == State.Exit;
+                  ignoreException = true;
+                }
+              }
+              if (!ignoreException) {
+                throw e;
+              }
+            }
             break;
           }
           case WaitForEvent:
@@ -610,11 +626,11 @@ public abstract class DebugTestBase {
           // Set debuggee command-line.
           if (RUNTIME_KIND == RuntimeKind.ART) {
             ArtCommandBuilder artCommandBuilder = new ArtCommandBuilder(ToolHelper.getDexVm());
-            if (ToolHelper.getDexVm().isNewerThan(DexVm.ART_5_1_1)) {
+            if (ToolHelper.getDexVm().getVersion().isNewerThan(DexVm.Version.V5_1_1)) {
               artCommandBuilder.appendArtOption("-Xcompiler-option");
               artCommandBuilder.appendArtOption("--debuggable");
             }
-            if (DEBUG_TESTS && ToolHelper.getDexVm().isNewerThan(DexVm.ART_4_4_4)) {
+            if (DEBUG_TESTS && ToolHelper.getDexVm().getVersion().isNewerThan(Version.V4_4_4)) {
               artCommandBuilder.appendArtOption("-verbose:jdwp");
             }
             setProperty("jpda.settings.debuggeeJavaPath", artCommandBuilder.build());

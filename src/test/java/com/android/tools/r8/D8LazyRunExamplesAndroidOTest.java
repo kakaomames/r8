@@ -14,7 +14,6 @@ import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.DirectoryClassFileProvider;
 import com.android.tools.r8.utils.FileUtils;
 import com.android.tools.r8.utils.OffOrAuto;
-import com.android.tools.r8.utils.PreloadedClassFileProvider;
 import com.android.tools.r8.utils.ZipUtils;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -52,7 +51,7 @@ public class D8LazyRunExamplesAndroidOTest
     @Override
     void addLibraryReference(Builder builder, Path location) throws IOException {
       builder.addLibraryResourceProvider(
-          PreloadedClassFileProvider.fromArchive(FilteredClassPath.unfiltered(location)));
+          ArchiveClassFileProvider.fromArchive(FilteredClassPath.unfiltered(location)));
     }
 
     @Override
