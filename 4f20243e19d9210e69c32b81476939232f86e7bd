@@ -1,0 +1,8 @@
+Code-Review+2: Alan Leung <acleung@google.com>
+Presubmit-Verified+1: Treehugger Robot <treehugger-gerrit@google.com>
+Verified+1: Søren Gjesse <sgjesse@google.com>
+Submitted-by: Søren Gjesse <sgjesse@google.com>
+Submitted-at: Fri, 13 Oct 2017 06:20:58 +0000
+Reviewed-on: https://android-review.googlesource.com/510155
+Project: platform/external/r8
+Branch: refs/heads/master
