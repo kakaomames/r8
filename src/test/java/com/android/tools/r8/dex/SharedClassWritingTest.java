@@ -3,13 +3,11 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.dex;
 
-import com.android.tools.r8.Resource;
-import com.android.tools.r8.Resource.Kind;
 import com.android.tools.r8.code.ConstString;
 import com.android.tools.r8.code.Instruction;
 import com.android.tools.r8.code.ReturnVoid;
 import com.android.tools.r8.errors.DexOverflowException;
-import com.android.tools.r8.graph.AppInfo;
+import com.android.tools.r8.errors.Unreachable;
 import com.android.tools.r8.graph.DexAccessFlags;
 import com.android.tools.r8.graph.DexAnnotationSet;
 import com.android.tools.r8.graph.DexAnnotationSetRefList;
@@ -26,8 +24,8 @@ import com.android.tools.r8.graph.DexType;
 import com.android.tools.r8.graph.DexTypeList;
 import com.android.tools.r8.graph.DirectMappedDexApplication;
 import com.android.tools.r8.naming.NamingLens;
-import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.DescriptorUtils;
+import com.android.tools.r8.utils.IgnoreContentsOutputSink;
 import com.android.tools.r8.utils.InternalOptions;
 import com.android.tools.r8.utils.OutputMode;
 import com.android.tools.r8.utils.StringUtils;
@@ -48,6 +46,7 @@ import org.junit.Test;
 public class SharedClassWritingTest {
 
   private final static String PREFIX = "A";
+  private final static int NUMBER_OF_FILES = 500;
 
   DexItemFactory dexItemFactory = new DexItemFactory();
 
@@ -83,9 +82,18 @@ public class SharedClassWritingTest {
       Collection<DexProgramClass> synthesizedFrom) {
     String desc = DescriptorUtils.javaTypeToDescriptor(name);
     DexType type = dexItemFactory.createType(desc);
-    return new DexProgramClass(type, Kind.DEX, new DexAccessFlags(Constants.ACC_PUBLIC),
-        dexItemFactory.objectType, DexTypeList.empty(), null, DexAnnotationSet.empty(),
-        DexEncodedField.EMPTY_ARRAY, DexEncodedField.EMPTY_ARRAY, DexEncodedMethod.EMPTY_ARRAY,
+    return new DexProgramClass(
+        type,
+        null,
+        null,
+        new DexAccessFlags(Constants.ACC_PUBLIC),
+        dexItemFactory.objectType,
+        DexTypeList.empty(),
+        null,
+        DexAnnotationSet.empty(),
+        DexEncodedField.EMPTY_ARRAY,
+        DexEncodedField.EMPTY_ARRAY,
+        DexEncodedMethod.EMPTY_ARRAY,
         new DexEncodedMethod[]{makeMethod(type, stringCount, startOffset)},
         synthesizedFrom);
   }
@@ -98,8 +106,8 @@ public class SharedClassWritingTest {
     // at different offsets in the strings array. This ensures we trigger multiple rounds of
     // rewrites.
     List<DexProgramClass> classes = new ArrayList<>();
-    for (int i = 0; i < 1000; i++) {
-      classes.add(makeClass("Class" + i, Constants.MAX_NON_JUMBO_INDEX - 1, i / 10,
+    for (int i = 0; i < NUMBER_OF_FILES; i++) {
+      classes.add(makeClass("Class" + i, Constants.MAX_NON_JUMBO_INDEX - 1, i % 100,
           Collections.emptyList()));
     }
 
@@ -116,19 +124,39 @@ public class SharedClassWritingTest {
 
     InternalOptions options = new InternalOptions(dexItemFactory);
     options.outputMode = OutputMode.FilePerInputClass;
-    ApplicationWriter writer = new ApplicationWriter(application, new AppInfo(application),
+    ApplicationWriter writer = new ApplicationWriter(application,
         options, null, null, NamingLens.getIdentityLens(), null);
     ExecutorService executorService = ThreadUtils.getExecutorService(options);
-    AndroidApp output = writer.write(executorService);
-    List<Resource> resourcesForOutput = output.getDexProgramResourcesForOutput();
+    CollectInfoOutputSink sink = new CollectInfoOutputSink();
+    writer.write(sink, executorService);
+    List<Set<String>> generatedDescriptors = sink.getDescriptors();
     // Check all files present.
-    Assert.assertEquals(1000, resourcesForOutput.size());
+    Assert.assertEquals(NUMBER_OF_FILES, generatedDescriptors.size());
     // And each file contains two classes of which one is the shared one.
-    for (Resource res : resourcesForOutput) {
-      Set<String> classDescriptors = res.getClassDescriptors();
+    for (Set<String> classDescriptors : generatedDescriptors) {
       Assert.assertEquals(2, classDescriptors.size());
       Assert
           .assertTrue(classDescriptors.contains(sharedSynthesizedClass.type.toDescriptorString()));
+    }
+  }
+
+  private static class CollectInfoOutputSink extends IgnoreContentsOutputSink {
+
+    private final List<Set<String>> descriptors = new ArrayList<>();
+
+    @Override
+    public void writeDexFile(byte[] contents, Set<String> classDescriptors, int fileId) {
+      throw new Unreachable();
+    }
+
+    @Override
+    public synchronized void writeDexFile(byte[] contents, Set<String> classDescriptors,
+        String primaryClassName) {
+      descriptors.add(classDescriptors);
+    }
+
+    public List<Set<String>> getDescriptors() {
+      return descriptors;
     }
   }
 }

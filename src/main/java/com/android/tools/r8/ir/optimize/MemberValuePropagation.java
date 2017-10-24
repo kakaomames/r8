@@ -110,6 +110,7 @@ public class MemberValuePropagation {
         assert replacement.outValue() != null;
         current.outValue().replaceUsers(replacement.outValue());
       }
+      replacement.setPosition(current.getPosition());
       iterator.add(replacement);
     }
   }
@@ -174,6 +175,7 @@ public class MemberValuePropagation {
               Instruction knownConstReturn =
                   new ConstNumber(ConstType.fromMoveType(moveType), value, constant);
               invoke.outValue().replaceUsers(value);
+              knownConstReturn.setPosition(invoke.getPosition());
               iterator.add(knownConstReturn);
             }
           }
@@ -237,7 +239,7 @@ public class MemberValuePropagation {
     // Without live set information we cannot tell and assume true.
     if (liveSet == null
         || liveSet.fieldsRead.contains(field.field)
-        || liveSet.pinnedItems.contains(field)) {
+        || liveSet.isPinned(field.field)) {
       return true;
     }
     // For library classes we don't know whether a field is read.

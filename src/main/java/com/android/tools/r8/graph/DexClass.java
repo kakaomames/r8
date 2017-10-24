@@ -3,7 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.graph;
 
-import com.android.tools.r8.Resource;
+import com.android.tools.r8.Resource.Origin;
 import com.android.tools.r8.dex.MixedSectionCollection;
 import com.android.tools.r8.errors.CompilationError;
 import com.android.tools.r8.errors.Unreachable;
@@ -17,23 +17,43 @@ public abstract class DexClass extends DexItem {
   private static final DexEncodedMethod[] NO_METHODS = {};
   private static final DexEncodedField[] NO_FIELDS = {};
 
-  public final Resource.Kind origin;
+  public final Origin origin;
   public final DexType type;
   public final DexAccessFlags accessFlags;
   public DexType superType;
   public DexTypeList interfaces;
   public DexString sourceFile;
+
+  /**
+   * Access has to be synchronized during concurrent collection/writing phase.
+   */
   protected DexEncodedField[] staticFields;
+  /**
+   * Access has to be synchronized during concurrent collection/writing phase.
+   */
   protected DexEncodedField[] instanceFields;
+  /**
+   * Access has to be synchronized during concurrent collection/writing phase.
+   */
   protected DexEncodedMethod[] directMethods;
+  /**
+   * Access has to be synchronized during concurrent collection/writing phase.
+   */
   protected DexEncodedMethod[] virtualMethods;
   public DexAnnotationSet annotations;
 
   public DexClass(
-      DexString sourceFile, DexTypeList interfaces, DexAccessFlags accessFlags, DexType superType,
-      DexType type, DexEncodedField[] staticFields, DexEncodedField[] instanceFields,
-      DexEncodedMethod[] directMethods, DexEncodedMethod[] virtualMethods,
-      DexAnnotationSet annotations, Resource.Kind origin) {
+      DexString sourceFile,
+      DexTypeList interfaces,
+      DexAccessFlags accessFlags,
+      DexType superType,
+      DexType type,
+      DexEncodedField[] staticFields,
+      DexEncodedField[] instanceFields,
+      DexEncodedMethod[] directMethods,
+      DexEncodedMethod[] virtualMethods,
+      DexAnnotationSet annotations,
+      Origin origin) {
     this.origin = origin;
     this.sourceFile = sourceFile;
     this.interfaces = interfaces;
@@ -82,7 +102,6 @@ public abstract class DexClass extends DexItem {
     virtualMethods = MoreObjects.firstNonNull(values, NO_METHODS);
   }
 
-
   public void forEachMethod(Consumer<DexEncodedMethod> consumer) {
     for (DexEncodedMethod method : directMethods()) {
       consumer.accept(method);
@@ -128,6 +147,15 @@ public abstract class DexClass extends DexItem {
 
   public void setStaticFields(DexEncodedField[] values) {
     staticFields = MoreObjects.firstNonNull(values, NO_FIELDS);
+  }
+
+  public boolean definesStaticField(DexField field) {
+    for (DexEncodedField encodedField : staticFields()) {
+      if (encodedField.field == field) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public DexEncodedField[] instanceFields() {
@@ -207,7 +235,7 @@ public abstract class DexClass extends DexItem {
         .orElse(null);
   }
 
-  public Resource.Kind getOrigin() {
+  public Origin getOrigin() {
     return this.origin;
   }
 

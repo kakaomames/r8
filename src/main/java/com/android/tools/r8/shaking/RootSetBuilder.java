@@ -3,11 +3,12 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.shaking;
 
+import com.android.tools.r8.dex.Constants;
+import com.android.tools.r8.errors.Unreachable;
 import com.android.tools.r8.graph.AppInfo;
 import com.android.tools.r8.graph.DexAnnotation;
 import com.android.tools.r8.graph.DexAnnotationSet;
 import com.android.tools.r8.graph.DexApplication;
-import com.android.tools.r8.graph.DirectMappedDexApplication;
 import com.android.tools.r8.graph.DexClass;
 import com.android.tools.r8.graph.DexEncodedField;
 import com.android.tools.r8.graph.DexEncodedMethod;
@@ -18,7 +19,9 @@ import com.android.tools.r8.graph.DexMethod;
 import com.android.tools.r8.graph.DexProgramClass;
 import com.android.tools.r8.graph.DexString;
 import com.android.tools.r8.graph.DexType;
+import com.android.tools.r8.graph.DirectMappedDexApplication;
 import com.android.tools.r8.logging.Log;
+import com.android.tools.r8.shaking.Enqueuer.AppInfoWithLiveness;
 import com.android.tools.r8.utils.InternalOptions;
 import com.android.tools.r8.utils.MethodSignatureEquivalence;
 import com.android.tools.r8.utils.StringDiagnostic;
@@ -96,7 +99,7 @@ public class RootSetBuilder {
         return false;
       }
       // TODO(herhut): Maybe it would be better to do this breadth first.
-      if (className.matches(iface) && containsAnnotation(annotation, ifaceClass.annotations)
+      if ((className.matches(iface) && containsAnnotation(annotation, ifaceClass.annotations))
           || anyImplementedInterfaceMatches(ifaceClass, className, annotation)) {
         return true;
       }
@@ -243,8 +246,17 @@ public class RootSetBuilder {
     } finally {
       application.timing.end();
     }
-    return new RootSet(noShrinking, noOptimization, noObfuscation, reasonAsked, keepPackageName,
-        checkDiscarded, alwaysInline, noSideEffects, assumedValues, dependentNoShrinking);
+    return new RootSet(
+        noShrinking,
+        noOptimization,
+        noObfuscation,
+        reasonAsked,
+        keepPackageName,
+        checkDiscarded,
+        alwaysInline,
+        noSideEffects,
+        assumedValues,
+        dependentNoShrinking);
   }
 
   private void markMatchingVisibleMethods(DexClass clazz,
@@ -275,32 +287,34 @@ public class RootSetBuilder {
     clazz.forEachField(field -> markField(field, memberKeepRules, rule, onlyIfClassKept));
   }
 
-  public static void writeSeeds(Iterable<DexItem> seeds, PrintStream out) {
-    for (DexItem seed : seeds) {
-      if (seed instanceof DexClass) {
-        out.println(((DexClass) seed).type.toSourceString());
-      } else if (seed instanceof DexEncodedField) {
-        DexField field = ((DexEncodedField) seed).field;
+  // TODO(67934426): Test this code.
+  public static void writeSeeds(AppInfoWithLiveness appInfo, PrintStream out) {
+    for (DexItem seed : appInfo.getPinnedItems()) {
+      if (seed instanceof DexType) {
+        out.println(seed.toSourceString());
+      } else if (seed instanceof DexField) {
+        DexField field = ((DexField) seed);
         out.println(
             field.clazz.toSourceString() + ": " + field.type.toSourceString() + " " + field.name
                 .toSourceString());
-      } else if (seed instanceof DexEncodedMethod) {
-        DexEncodedMethod encodedMethod = (DexEncodedMethod) seed;
-        DexMethod method = encodedMethod.method;
+      } else if (seed instanceof DexMethod) {
+        DexMethod method = (DexMethod) seed;
         out.print(method.holder.toSourceString() + ": ");
+        DexEncodedMethod encodedMethod = appInfo.definitionFor(method);
         if (encodedMethod.accessFlags.isConstructor()) {
           if (encodedMethod.accessFlags.isStatic()) {
-            out.print("<clinit>(");
+            out.print(Constants.CLASS_INITIALIZER_NAME);
           } else {
             String holderName = method.holder.toSourceString();
             String constrName = holderName.substring(holderName.lastIndexOf('.') + 1);
-            out.print(constrName + "(");
+            out.print(constrName);
           }
         } else {
           out.print(
-              method.proto.returnType.toSourceString() + " " + method.name.toSourceString() + "(");
+              method.proto.returnType.toSourceString() + " " + method.name.toSourceString());
         }
         boolean first = true;
+        out.print("(");
         for (DexType param : method.proto.parameters.values) {
           if (!first) {
             out.print(",");
@@ -309,6 +323,8 @@ public class RootSetBuilder {
           out.print(param.toSourceString());
         }
         out.println(")");
+      } else {
+        throw new Unreachable();
       }
     }
     out.close();
@@ -325,17 +341,14 @@ public class RootSetBuilder {
   }
 
   /**
-   * Checks whether the given rule is satisfied bu this clazz, not taking superclasses into
+   * Checks whether the given rule is satisfied by this clazz, not taking superclasses into
    * account.
    */
   private boolean ruleSatisfied(ProguardMemberRule rule, DexClass clazz) {
-    if (ruleSatisfiedByMethods(rule, clazz.directMethods()) ||
-        ruleSatisfiedByMethods(rule, clazz.virtualMethods()) ||
-        ruleSatisfiedByFields(rule, clazz.staticFields()) ||
-        ruleSatisfiedByFields(rule, clazz.instanceFields())) {
-      return true;
-    }
-    return false;
+    return ruleSatisfiedByMethods(rule, clazz.directMethods())
+        || ruleSatisfiedByMethods(rule, clazz.virtualMethods())
+        || ruleSatisfiedByFields(rule, clazz.staticFields())
+        || ruleSatisfiedByFields(rule, clazz.instanceFields());
   }
 
   private boolean ruleSatisfiedByMethods(ProguardMemberRule rule, DexEncodedMethod[] methods) {
@@ -536,10 +549,15 @@ public class RootSetBuilder {
       return true;
     }
 
-    private RootSet(Map<DexItem, ProguardKeepRule> noShrinking,
-        Set<DexItem> noOptimization, Set<DexItem> noObfuscation, Set<DexItem> reasonAsked,
-        Set<DexItem> keepPackageName, Set<DexItem> checkDiscarded,
-        Set<DexItem> alwaysInline, Map<DexItem, ProguardMemberRule> noSideEffects,
+    private RootSet(
+        Map<DexItem, ProguardKeepRule> noShrinking,
+        Set<DexItem> noOptimization,
+        Set<DexItem> noObfuscation,
+        Set<DexItem> reasonAsked,
+        Set<DexItem> keepPackageName,
+        Set<DexItem> checkDiscarded,
+        Set<DexItem> alwaysInline,
+        Map<DexItem, ProguardMemberRule> noSideEffects,
         Map<DexItem, ProguardMemberRule> assumedValues,
         Map<DexItem, Map<DexItem, ProguardKeepRule>> dependentNoShrinking) {
       this.noShrinking = Collections.unmodifiableMap(noShrinking);

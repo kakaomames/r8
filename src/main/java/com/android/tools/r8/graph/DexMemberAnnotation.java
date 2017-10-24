@@ -6,7 +6,7 @@ package com.android.tools.r8.graph;
 import com.android.tools.r8.dex.IndexedItemCollection;
 import com.android.tools.r8.dex.MixedSectionCollection;
 
-public class DexMemberAnnotation<T extends Descriptor, S extends DexItem> extends DexItem {
+public class DexMemberAnnotation<T extends Descriptor<?,?>, S extends DexItem> extends DexItem {
 
   public final T item;
   public final S annotations;
@@ -38,7 +38,7 @@ public class DexMemberAnnotation<T extends Descriptor, S extends DexItem> extend
       return true;
     }
     if (other instanceof DexMemberAnnotation) {
-      DexMemberAnnotation otherMember = (DexMemberAnnotation) other;
+      DexMemberAnnotation<?,?> otherMember = (DexMemberAnnotation<?,?>) other;
       return item.equals(otherMember.item) && annotations.equals(otherMember.annotations);
     }
     return false;

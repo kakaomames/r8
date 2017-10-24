@@ -1,6 +1,7 @@
 // Copyright (c) 2016, the R8 project authors. Please see the AUTHORS file
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
+import net.ltgt.gradle.errorprone.ErrorProneToolChain
 import org.gradle.internal.os.OperatingSystem
 import utils.Utils
 
@@ -8,6 +9,18 @@ apply plugin: 'java'
 apply plugin: 'idea'
 apply plugin: 'com.google.protobuf'
 apply plugin: 'com.cookpad.android.licensetools'
+apply plugin: 'net.ltgt.errorprone-base'
+
+def errorProneConfiguration = [
+    '-XepDisableAllChecks',
+    // D8 want to use reference equality, thus disable the checker explicitly
+    '-Xep:ReferenceEquality:OFF',
+    '-Xep:ClassCanBeStatic:WARN',
+    '-Xep:OperatorPrecedence:WARN',
+    '-Xep:RemoveUnusedImports:WARN',
+    '-Xep:MissingOverride:WARN',
+    '-Xep:OvershadowingSubclassFields:WARN',
+    '-Xep:IntLongMath:WARN']
 
 apply from: 'copyAdditionalJctfCommonFiles.gradle'
 
@@ -25,6 +38,9 @@ buildscript {
     repositories {
         mavenCentral()
         jcenter()
+        maven {
+            url "https://plugins.gradle.org/m2/"
+        }
     }
     dependencies {
         classpath 'com.google.protobuf:protobuf-gradle-plugin:0.8.1'
@@ -34,6 +50,7 @@ buildscript {
         // support java9.
         // classpath 'com.github.jengelman.gradle.plugins:shadow:2.0.1'
         classpath files("third_party/shadow/shadow-2.0.1.jar")
+        classpath "net.ltgt.gradle:gradle-errorprone-plugin:0.0.13"
     }
 }
 
@@ -137,10 +154,10 @@ dependencies {
     })
     compile group: 'it.unimi.dsi', name: 'fastutil', version: '7.2.0'
     compile group: 'org.apache.commons', name: 'commons-compress', version: '1.12'
-    compile group: 'org.ow2.asm', name: 'asm', version: '6.0_BETA'
-    compile group: 'org.ow2.asm', name: 'asm-commons', version: '6.0_BETA'
-    compile group: 'org.ow2.asm', name: 'asm-tree', version: '6.0_BETA'
-    compile group: 'org.ow2.asm', name: 'asm-util', version: '6.0_BETA'
+    compile group: 'org.ow2.asm', name: 'asm', version: '6.0'
+    compile group: 'org.ow2.asm', name: 'asm-commons', version: '6.0'
+    compile group: 'org.ow2.asm', name: 'asm-tree', version: '6.0'
+    compile group: 'org.ow2.asm', name: 'asm-util', version: '6.0'
     testCompile sourceSets.examples.output
     testCompile 'junit:junit:4.12'
     testCompile group: 'org.smali', name: 'smali', version: '2.2b4'
@@ -150,8 +167,8 @@ dependencies {
     jctfCommonCompile 'junit:junit:4.12'
     jctfTestsCompile 'junit:junit:4.12'
     jctfTestsCompile sourceSets.jctfCommon.output
-    examplesAndroidOCompile group: 'org.ow2.asm', name: 'asm', version: '6.0_BETA'
-    examplesAndroidPCompile group: 'org.ow2.asm', name: 'asm', version: '6.0_BETA'
+    examplesAndroidOCompile group: 'org.ow2.asm', name: 'asm', version: '6.0'
+    examplesAndroidPCompile group: 'org.ow2.asm', name: 'asm', version: '6.0'
     examplesCompile 'com.google.protobuf:protobuf-lite:3.0.0'
     examplesRuntime 'com.google.protobuf:protobuf-lite:3.0.0'
     supportLibs 'com.android.support:support-v4:25.4.0'
@@ -295,7 +312,7 @@ task downloadProguard {
 task downloadDx {
     cloudDependencies.each { entry ->
         entry.value.each { entryFile ->
-            if (entryFile.contains("dx.tar")) {
+            if (entryFile.endsWith("/dx")) {
                 dependsOn "download_deps_${entry.key}/${entryFile}"
             }
         }
@@ -334,6 +351,14 @@ allprojects {
 
 tasks.withType(JavaCompile) {
     options.compilerArgs << '-Xlint:unchecked'
+}
+
+if (!project.hasProperty('without_error_prone')) {
+    compileJava {
+        // Enable error prone for D8/R8 sources.
+        toolChain ErrorProneToolChain.create(project)
+        options.compilerArgs += errorProneConfiguration
+    }
 }
 
 compileJctfCommonJava {
@@ -939,6 +964,22 @@ task buildExampleAndroidPJars {
     }
 }
 
+task buildExampleJava9Jars {
+    def examplesDir = file("src/test/examplesJava9")
+    examplesDir.eachDir { dir ->
+        def name = dir.getName();
+        def exampleOutputDir = file("build/test/examplesJava9");
+        def jarName = "${name}.jar"
+        dependsOn "jar_examplesJava9_${name}"
+        task "jar_examplesJava9_${name}"(type: Jar) {
+            archiveName = jarName
+            destinationDir = exampleOutputDir
+            from "src/test/examplesJava9"  // Java 1.9 classes
+            include "**/" + name + "/**/*.class"
+        }
+    }
+}
+
 task buildExamples {
     if (OperatingSystem.current().isMacOsX() || OperatingSystem.current().isWindows()) {
         logger.lifecycle("WARNING: Testing (including building examples) is only partially supported on your " +
@@ -953,6 +994,7 @@ task buildExamples {
     dependsOn buildExampleAndroidNJars
     dependsOn buildExampleAndroidOJars
     dependsOn buildExampleAndroidPJars
+    dependsOn buildExampleJava9Jars
     def examplesDir = file("src/test/examples")
     def noDexTests = [
         "multidex",
@@ -1525,4 +1567,54 @@ task javadocD8(type: Javadoc) {
   include '**/com/android/tools/r8/D8Command.java'
   include '**/com/android/tools/r8/D8Output.java'
   include '**/com/android/tools/r8/Resource.java'
+}
+
+task copyMavenDeps(type: Copy) {
+    from configurations.compile into "$buildDir/deps"
+    from configurations.testCompile into "$buildDir/deps"
+}
+
+// This task allows to build class files from Java 9 source in order to use them as inputs of
+// D8/R8 tests. Class files are generated in the same place than source files and must be commited
+// to the D8 repository because there is no way to generate them on all computers due to the need of
+// Java 9.
+// Use the following command to rebuild class files of tests:
+// ./tools/gradle.py -Pjava9Home=<java 9 home> buildJava9Tests
+task buildJava9Tests {
+    def javacOutputFolder = getTemporaryDir();
+    def examplesDir = file("src/test/examplesJava9")
+
+    task "compile_Java9examples"(type: JavaCompile) {
+        doFirst {
+            if (!project.hasProperty('java9Home') || project.property('java9Home').isEmpty()) {
+                throw new GradleException("Set java9Home property.")
+            }
+        }
+
+        source = fileTree(dir: examplesDir, include: '**/*.java')
+        destinationDir = javacOutputFolder
+        classpath = sourceSets.main.compileClasspath
+        options.compilerArgs += ["-Xlint:-options"]
+        sourceCompatibility = JavaVersion.VERSION_1_9
+        targetCompatibility = JavaVersion.VERSION_1_9
+        options.fork = true
+
+        if (project.hasProperty('java9Home')) {
+            options.forkOptions.javaHome = file(getProperty('java9Home'))
+        }
+
+        doLast {
+            def classfileFrom = copySpec {
+                from javacOutputFolder
+                include "**/*.class"
+            }
+            copy {
+                into examplesDir
+                with classfileFrom
+            }
+            delete javacOutputFolder
+        }
+    }
+
+    dependsOn compile_Java9examples
 }

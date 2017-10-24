@@ -4,6 +4,7 @@
 package com.android.tools.r8.shaking;
 
 import com.android.tools.r8.CompilationException;
+import com.android.tools.r8.DiagnosticsHandler;
 import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.graph.DexAccessFlags;
 import com.android.tools.r8.graph.DexField;
@@ -17,6 +18,7 @@ import com.android.tools.r8.shaking.ProguardTypeMatcher.MatchSpecificType;
 import com.android.tools.r8.utils.DescriptorUtils;
 import com.android.tools.r8.utils.InternalOptions.PackageObfuscationMode;
 import com.android.tools.r8.utils.LongInterval;
+import com.android.tools.r8.utils.StringDiagnostic;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
 import java.io.File;
@@ -36,12 +38,14 @@ public class ProguardConfigurationParser {
 
   private final DexItemFactory dexItemFactory;
 
-  private static final List<String> ignoredSingleArgOptions = ImmutableList
+  private final DiagnosticsHandler diagnosticsHandler;
+
+  private static final List<String> IGNORED_SINGLE_ARG_OPTIONS = ImmutableList
       .of("protomapping",
           "target");
-  private static final List<String> ignoredOptionalSingleArgOptions = ImmutableList
+  private static final List<String> IGNORED_OPTIONAL_SINGLE_ARG_OPTIONS = ImmutableList
       .of("keepdirectories", "runtype", "laststageoutput");
-  private static final List<String> ignoredFlagOptions = ImmutableList
+  private static final List<String> IGNORED_FLAG_OPTIONS = ImmutableList
       .of("forceprocessing", "dontusemixedcaseclassnames",
           "dontpreverify", "experimentalshrinkunusedprotofields",
           "filterlibraryjarswithorginalprogramjars",
@@ -49,28 +53,30 @@ public class ProguardConfigurationParser {
           "dontskipnonpubliclibraryclassmembers",
           "overloadaggressively",
           "invokebasemethod");
-  private static final List<String> ignoredClassDescriptorOptions = ImmutableList
+  private static final List<String> IGNORED_CLASS_DESCRIPTOR_OPTIONS = ImmutableList
       .of("isclassnamestring",
           "whyarenotsimple");
 
-  private static final List<String> warnedSingleArgOptions = ImmutableList
+  private static final List<String> WARNED_SINGLE_ARG_OPTIONS = ImmutableList
       .of("dontnote",
           "printconfiguration",
           // TODO -outjars (http://b/37137994) and -adaptresourcefilecontents (http://b/37139570)
           // should be reported as errors, not just as warnings!
           "outjars",
           "adaptresourcefilecontents");
-  private static final List<String> warnedFlagOptions = ImmutableList
+  private static final List<String> WARNED_FLAG_OPTIONS = ImmutableList
       .of();
 
   // Those options are unsupported and are treated as compilation errors.
   // Just ignoring them would produce outputs incompatible with user expectations.
-  private static final List<String> unsupportedFlagOptions = ImmutableList
+  private static final List<String> UNSUPPORTED_FLAG_OPTIONS = ImmutableList
       .of("skipnonpubliclibraryclasses");
 
-  public ProguardConfigurationParser(DexItemFactory dexItemFactory) {
+  public ProguardConfigurationParser(
+      DexItemFactory dexItemFactory, DiagnosticsHandler diagnosticsHandler) {
     this.dexItemFactory = dexItemFactory;
     configurationBuilder = ProguardConfiguration.builder(dexItemFactory);
+    this.diagnosticsHandler = diagnosticsHandler;
   }
 
   public ProguardConfiguration.Builder getConfigurationBuilder() {
@@ -101,17 +107,27 @@ public class ProguardConfigurationParser {
   public void parse(List<ProguardConfigurationSource> sources)
       throws ProguardRuleParserException, IOException {
     for (ProguardConfigurationSource source : sources) {
-      new ProguardFileParser(source).parse();
+      new ProguardConfigurationSourceParser(source).parse();
     }
   }
 
-  private class ProguardFileParser {
+  private void warnIgnoringOptions(String optionName) {
+    diagnosticsHandler.warning(new StringDiagnostic("Ignoring option: -" + optionName));
+  }
+
+  private void warnOverridingOptions(String optionName, String victim) {
+    diagnosticsHandler.warning(
+        new StringDiagnostic("Option -" + optionName + " overrides -" + victim));
+  }
+
+  private class ProguardConfigurationSourceParser {
     private final String name;
     private final String contents;
     private int position = 0;
     private Path baseDirectory;
 
-    ProguardFileParser(ProguardConfigurationSource source) throws IOException {
+    ProguardConfigurationSourceParser(ProguardConfigurationSource source)
+        throws IOException {
       contents = source.get();
       baseDirectory = source.getBaseDirectory();
       name = source.getName();
@@ -123,7 +139,8 @@ public class ProguardConfigurationParser {
       } while (parseOption());
     }
 
-    private boolean parseOption() throws ProguardRuleParserException {
+    private boolean parseOption()
+        throws ProguardRuleParserException {
       if (eof()) {
         return false;
       }
@@ -132,18 +149,20 @@ public class ProguardConfigurationParser {
       }
       expectChar('-');
       String option;
-      if (Iterables.any(ignoredSingleArgOptions, this::skipOptionWithSingleArg)
-          || Iterables.any(ignoredOptionalSingleArgOptions, this::skipOptionWithOptionalSingleArg)
-          || Iterables.any(ignoredFlagOptions, this::skipFlag)
-          || Iterables.any(ignoredClassDescriptorOptions, this::skipOptionWithClassSpec)
+      if (Iterables.any(IGNORED_SINGLE_ARG_OPTIONS, this::skipOptionWithSingleArg)
+          || Iterables.any(
+              IGNORED_OPTIONAL_SINGLE_ARG_OPTIONS, this::skipOptionWithOptionalSingleArg)
+          || Iterables.any(IGNORED_FLAG_OPTIONS, this::skipFlag)
+          || Iterables.any(IGNORED_CLASS_DESCRIPTOR_OPTIONS, this::skipOptionWithClassSpec)
           || parseOptimizationOption()) {
         // Intentionally left empty.
       } else if (
-          (option = Iterables.find(warnedSingleArgOptions,
+          (option = Iterables.find(WARNED_SINGLE_ARG_OPTIONS,
               this::skipOptionWithSingleArg, null)) != null
-              || (option = Iterables.find(warnedFlagOptions, this::skipFlag, null)) != null) {
+              || (option = Iterables.find(WARNED_FLAG_OPTIONS, this::skipFlag, null)) != null) {
         warnIgnoringOptions(option);
-      } else if ((option = Iterables.find(unsupportedFlagOptions, this::skipFlag, null)) != null) {
+      } else if (
+          (option = Iterables.find(UNSUPPORTED_FLAG_OPTIONS, this::skipFlag, null)) != null) {
         throw parseError("Unsupported option: -" + option);
       } else if (acceptString("renamesourcefileattribute")) {
         skipWhitespace();
@@ -271,13 +290,13 @@ public class ProguardConfigurationParser {
       } else if (acceptString("useuniqueclassmembernames")) {
         configurationBuilder.setUseUniqueClassMemberNames(true);
       } else if (acceptString("adaptclassstrings")) {
+        skipWhitespace();
         if (isOptionalArgumentGiven()) {
-          configurationBuilder.addRule(parseAdaptClassStrings());
+          configurationBuilder.setAdaptClassStrings(parseClassNames());
         } else {
-          configurationBuilder.addRule(ProguardIdentifierNameStringRule.defaultAllRule());
+          configurationBuilder.setAdaptClassStrings(
+              ProguardClassNameList.singletonList(ProguardTypeMatcher.defaultAllMatcher()));
         }
-        // TODO(b/36799092): warn until it is fully implemented.
-        warnIgnoringOptions("adaptclassstrings");
       } else if (acceptString("identifiernamestring")) {
         configurationBuilder.addRule(parseIdentifierNameStringRule());
         // TODO(b/36799092): warn until it is fully implemented.
@@ -288,18 +307,12 @@ public class ProguardConfigurationParser {
       return true;
     }
 
-    private void warnIgnoringOptions(String optionName) {
-      System.out.println("WARNING: Ignoring option: -" + optionName);
-    }
-
-    private void warnOverridingOptions(String optionName, String victim) {
-      System.out.println("WARNING: option -" + optionName + " overrides -" + victim);
-    }
 
     private void parseInclude() throws ProguardRuleParserException {
       Path included = parseFileName();
       try {
-        new ProguardFileParser(new ProguardConfigurationSourceFile(included)).parse();
+        new ProguardConfigurationSourceParser(new ProguardConfigurationSourceFile(included))
+            .parse();
       } catch (FileNotFoundException | NoSuchFileException e) {
         throw parseError("Included file '" + included.toString() + "' not found", e);
       } catch (IOException e) {
@@ -451,14 +464,6 @@ public class ProguardConfigurationParser {
         throws ProguardRuleParserException {
       ProguardAlwaysInlineRule.Builder keepRuleBuilder = ProguardAlwaysInlineRule.builder();
       parseClassSpec(keepRuleBuilder, false);
-      return keepRuleBuilder.build();
-    }
-
-    private ProguardIdentifierNameStringRule parseAdaptClassStrings()
-        throws ProguardRuleParserException {
-      ProguardIdentifierNameStringRule.Builder keepRuleBuilder =
-          ProguardIdentifierNameStringRule.builder();
-      keepRuleBuilder.setClassNames(parseClassNames());
       return keepRuleBuilder.build();
     }
 
@@ -996,7 +1001,7 @@ public class ProguardConfigurationParser {
       while (!eof(end)) {
         char current = contents.charAt(end);
         if ((start == end && Character.isJavaIdentifierStart(current)) ||
-            (start < end) && (Character.isJavaIdentifierPart(current) || current == '.')) {
+            ((start < end) && (Character.isJavaIdentifierPart(current) || current == '.'))) {
           end++;
         } else {
           break;

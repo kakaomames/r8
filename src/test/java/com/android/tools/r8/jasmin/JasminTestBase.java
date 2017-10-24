@@ -12,13 +12,13 @@ import com.android.tools.r8.ToolHelper;
 import com.android.tools.r8.ToolHelper.ProcessResult;
 import com.android.tools.r8.dex.ApplicationReader;
 import com.android.tools.r8.errors.DexOverflowException;
-import com.android.tools.r8.graph.AppInfo;
 import com.android.tools.r8.graph.DexApplication;
 import com.android.tools.r8.graph.DexEncodedMethod;
 import com.android.tools.r8.jasmin.JasminBuilder.ClassBuilder;
 import com.android.tools.r8.naming.MemberNaming.MethodSignature;
 import com.android.tools.r8.naming.NamingLens;
 import com.android.tools.r8.utils.AndroidApp;
+import com.android.tools.r8.utils.AndroidAppOutputSink;
 import com.android.tools.r8.utils.DexInspector;
 import com.android.tools.r8.utils.DexInspector.ClassSubject;
 import com.android.tools.r8.utils.DexInspector.MethodSubject;
@@ -52,7 +52,7 @@ public class JasminTestBase {
     File out = temp.newFolder("classes");
     for (ClassBuilder clazz : builder.getClasses()) {
       ClassFile file = new ClassFile();
-      file.readJasmin(new StringReader(clazz.toString()), clazz.name, true);
+      file.readJasmin(new StringReader(clazz.toString()), clazz.name, false);
       Path path = out.toPath().resolve(clazz.name + ".class");
       Files.createDirectories(path.getParent());
       file.write(new FileOutputStream(path.toFile()));
@@ -94,23 +94,23 @@ public class JasminTestBase {
       throws Exception {
     DexApplication app = builder.read();
     app = process(app, options);
-    AppInfo info = new AppInfo(app);
-    AndroidApp outputApp =
-        R8.writeApplication(
-            Executors.newSingleThreadExecutor(),
-            app,
-            info,
-            null,
-            NamingLens.getIdentityLens(),
-            null,
-            options);
-    return runOnArt(outputApp, main);
+    AndroidAppOutputSink compatSink = new AndroidAppOutputSink();
+    R8.writeApplication(
+        Executors.newSingleThreadExecutor(),
+        app,
+        compatSink,
+        null,
+        NamingLens.getIdentityLens(),
+        null,
+        options);
+    compatSink.close();
+    return runOnArt(compatSink.build(), main);
   }
 
   private ProcessResult runDx(JasminBuilder builder, File classes, Path dex) throws Exception {
     for (ClassBuilder clazz : builder.getClasses()) {
       ClassFile file = new ClassFile();
-      file.readJasmin(new StringReader(clazz.toString()), clazz.name, true);
+      file.readJasmin(new StringReader(clazz.toString()), clazz.name, false);
       file.write(new FileOutputStream(classes.toPath().resolve(clazz.name + ".class").toFile()));
     }
     List<String> args = new ArrayList<>();
@@ -183,17 +183,19 @@ public class JasminTestBase {
   }
 
   public AndroidApp writeDex(DexApplication application, InternalOptions options)
-      throws DexOverflowException {
-    AppInfo appInfo = new AppInfo(application);
+      throws DexOverflowException, IOException {
     try {
-      return R8.writeApplication(
+      AndroidAppOutputSink compatSink = new AndroidAppOutputSink();
+      R8.writeApplication(
           Executors.newSingleThreadExecutor(),
           application,
-          appInfo,
+          compatSink,
           null,
           NamingLens.getIdentityLens(),
           null,
           options);
+      compatSink.close();
+      return compatSink.build();
     } catch (ExecutionException e) {
       throw new RuntimeException(e);
     }

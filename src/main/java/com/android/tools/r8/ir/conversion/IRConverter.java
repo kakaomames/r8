@@ -24,6 +24,7 @@ import com.android.tools.r8.graph.GraphLense;
 import com.android.tools.r8.ir.code.IRCode;
 import com.android.tools.r8.ir.desugar.InterfaceMethodRewriter;
 import com.android.tools.r8.ir.desugar.LambdaRewriter;
+import com.android.tools.r8.ir.desugar.StringConcatRewriter;
 import com.android.tools.r8.ir.optimize.CodeRewriter;
 import com.android.tools.r8.ir.optimize.DeadCodeRemover;
 import com.android.tools.r8.ir.optimize.Inliner;
@@ -63,9 +64,9 @@ public class IRConverter {
   private static final int PEEPHOLE_OPTIMIZATION_PASSES = 2;
 
   private final Timing timing;
-  public final DexApplication application;
   public final AppInfo appInfo;
   private final Outliner outliner;
+  private final StringConcatRewriter stringConcatRewriter;
   private final LambdaRewriter lambdaRewriter;
   private final InterfaceMethodRewriter interfaceMethodRewriter;
   private final InternalOptions options;
@@ -82,22 +83,20 @@ public class IRConverter {
 
   private IRConverter(
       Timing timing,
-      DexApplication application,
       AppInfo appInfo,
       GraphLense graphLense,
       InternalOptions options,
       CfgPrinter printer,
       boolean enableWholeProgramOptimizations) {
-    assert application != null;
     assert appInfo != null;
     assert options != null;
     this.timing = timing != null ? timing : new Timing("internal");
-    this.application = application;
     this.appInfo = appInfo;
     this.graphLense = graphLense != null ? graphLense : GraphLense.getIdentityLense();
     this.options = options;
     this.printer = printer;
-    this.codeRewriter = new CodeRewriter(appInfo, libraryMethodsReturningReceiver());
+    this.codeRewriter = new CodeRewriter(appInfo, libraryMethodsReturningReceiver(), options);
+    this.stringConcatRewriter = new StringConcatRewriter(options.itemFactory);
     this.lambdaRewriter = options.enableDesugaring ? new LambdaRewriter(this) : null;
     this.interfaceMethodRewriter =
         (options.enableDesugaring && enableInterfaceMethodDesugaring())
@@ -126,10 +125,9 @@ public class IRConverter {
    * Create an IR converter for processing methods with full program optimization disabled.
    */
   public IRConverter(
-      DexApplication application,
       AppInfo appInfo,
       InternalOptions options) {
-    this(null, application, appInfo, null, options, null, false);
+    this(null, appInfo, null, options, null, false);
   }
 
   /**
@@ -137,11 +135,10 @@ public class IRConverter {
    */
   public IRConverter(
       Timing timing,
-      DexApplication application,
       AppInfo appInfo,
       InternalOptions options,
       CfgPrinter printer) {
-    this(timing, application, appInfo, null, options, printer, false);
+    this(timing, appInfo, null, options, printer, false);
   }
 
   /**
@@ -149,12 +146,11 @@ public class IRConverter {
    */
   public IRConverter(
       Timing timing,
-      DexApplication application,
       AppInfoWithSubtyping appInfo,
       InternalOptions options,
       CfgPrinter printer,
       GraphLense graphLense) {
-    this(timing, application, appInfo, graphLense, options, printer, true);
+    this(timing, appInfo, graphLense, options, printer, true);
   }
 
   private boolean enableInterfaceMethodDesugaring() {
@@ -187,11 +183,11 @@ public class IRConverter {
 
   private void removeLambdaDeserializationMethods() {
     if (lambdaRewriter != null) {
-      lambdaRewriter.removeLambdaDeserializationMethods(application.classes());
+      lambdaRewriter.removeLambdaDeserializationMethods(appInfo.classes());
     }
   }
 
-  private void synthesizeLambdaClasses(Builder builder) throws ApiLevelException {
+  private void synthesizeLambdaClasses(Builder<?> builder) throws ApiLevelException {
     if (lambdaRewriter != null) {
       lambdaRewriter.adjustAccessibility();
       lambdaRewriter.synthesizeLambdaClasses(builder);
@@ -199,21 +195,21 @@ public class IRConverter {
   }
 
   private void desugarInterfaceMethods(
-      Builder builder, InterfaceMethodRewriter.Flavor includeAllResources)
+      Builder<?> builder, InterfaceMethodRewriter.Flavor includeAllResources)
       throws ApiLevelException {
     if (interfaceMethodRewriter != null) {
       interfaceMethodRewriter.desugarInterfaceMethods(builder, includeAllResources);
     }
   }
 
-  public DexApplication convertToDex(ExecutorService executor)
+  public DexApplication convertToDex(DexApplication application, ExecutorService executor)
       throws ExecutionException, ApiLevelException {
     removeLambdaDeserializationMethods();
 
     convertClassesToDex(application.classes(), executor);
 
     // Build a new application with jumbo string info,
-    Builder builder = application.builder();
+    Builder<?> builder = application.builder();
     builder.setHighestSortingString(highestSortingString);
 
     synthesizeLambdaClasses(builder);
@@ -313,16 +309,18 @@ public class IRConverter {
     }
   }
 
-  public DexApplication optimize() throws ExecutionException, ApiLevelException {
+  public DexApplication optimize(DexApplication application)
+      throws ExecutionException, ApiLevelException {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
-      return optimize(executor);
+      return optimize(application, executor);
     } finally {
       executor.shutdown();
     }
   }
 
-  public DexApplication optimize(ExecutorService executorService)
+  public DexApplication optimize(DexApplication application,
+      ExecutorService executorService)
       throws ExecutionException, ApiLevelException {
     removeLambdaDeserializationMethods();
 
@@ -348,7 +346,7 @@ public class IRConverter {
     }
 
     // Build a new application with jumbo string info.
-    Builder builder = application.builder();
+    Builder<?> builder = application.builder();
     builder.setHighestSortingString(highestSortingString);
 
     // Second inlining pass for dealing with double inline callers.
@@ -390,7 +388,7 @@ public class IRConverter {
   }
 
   private void clearDexMethodCompilationState() {
-    application.classes().forEach(this::clearDexMethodCompilationState);
+    appInfo.classes().forEach(this::clearDexMethodCompilationState);
   }
 
   private void clearDexMethodCompilationState(DexProgramClass clazz) {
@@ -412,7 +410,7 @@ public class IRConverter {
     }
     assert code.isConsistentSSA();
     RegisterAllocator registerAllocator = performRegisterAllocation(code, method);
-    method.setCode(code, registerAllocator, appInfo.dexItemFactory);
+    method.setCode(code, registerAllocator, options);
     if (Log.ENABLED) {
       Log.debug(getClass(), "Resulting dex code for %s:\n%s",
           method.toSourceString(), logCode(options, method));
@@ -427,8 +425,8 @@ public class IRConverter {
     do {
       String name = options.outline.className + (count == 0 ? "" : Integer.toString(count));
       count++;
-      result = application.dexItemFactory.createType(DescriptorUtils.javaTypeToDescriptor(name));
-    } while (application.definitionFor(result) != null);
+      result = appInfo.dexItemFactory.createType(DescriptorUtils.javaTypeToDescriptor(name));
+    } while (appInfo.definitionFor(result) != null);
     // Register the newly generated type in the subtyping hierarchy, if we have one.
     appInfo.registerNewType(result, appInfo.dexItemFactory.objectType);
     return result;
@@ -556,6 +554,8 @@ public class IRConverter {
       codeRewriter.rewriteThrowableAddAndGetSuppressed(code);
     }
 
+    stringConcatRewriter.desugarStringConcats(method.method, code);
+
     if (lambdaRewriter != null) {
       lambdaRewriter.desugarLambdas(method, code);
       assert code.isConsistentSSA();
@@ -577,13 +577,14 @@ public class IRConverter {
     // Insert code to log arguments if requested.
     if (options.methodMatchesLogArgumentsFilter(method)) {
       codeRewriter.logArgumentTypes(method, code);
+      assert code.isConsistentSSA();
     }
 
     printMethod(code, "Optimized IR (SSA)");
 
     // Perform register allocation.
     RegisterAllocator registerAllocator = performRegisterAllocation(code, method);
-    method.setCode(code, registerAllocator, appInfo.dexItemFactory);
+    method.setCode(code, registerAllocator, options);
     updateHighestSortingStrings(method);
     if (Log.ENABLED) {
       Log.debug(getClass(), "Resulting dex code for %s:\n%s",
@@ -615,13 +616,6 @@ public class IRConverter {
     // Always perform dead code elimination before register allocation. The register allocator
     // does not allow dead code (to make sure that we do not waste registers for unneeded values).
     DeadCodeRemover.removeDeadCode(code, codeRewriter, options);
-    if (!options.debug) {
-      // Remove unneeded debug positions before register allocation to avoid to process useless
-      // instructions. These is safe because the register allocator can not generate new
-      // instructions that will throw exceptions and thus apply removedUnneededDebugPositions before
-      // register allocator will produce the same result.
-      CodeRewriter.removedUnneededDebugPositions(code);
-    }
     LinearScanRegisterAllocator registerAllocator = new LinearScanRegisterAllocator(code, options);
     registerAllocator.allocateRegisters(options.debug);
     printMethod(code, "After register allocation (non-SSA)");

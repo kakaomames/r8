@@ -8,7 +8,6 @@ import static com.android.tools.r8.utils.LebUtils.sizeAsUleb128;
 import com.android.tools.r8.ApiLevelException;
 import com.android.tools.r8.code.Instruction;
 import com.android.tools.r8.errors.CompilationError;
-import com.android.tools.r8.graph.AppInfo;
 import com.android.tools.r8.graph.Descriptor;
 import com.android.tools.r8.graph.DexAnnotation;
 import com.android.tools.r8.graph.DexAnnotationDirectory;
@@ -38,6 +37,7 @@ import com.android.tools.r8.graph.DexString;
 import com.android.tools.r8.graph.DexType;
 import com.android.tools.r8.graph.DexTypeList;
 import com.android.tools.r8.graph.DexValue;
+import com.android.tools.r8.graph.IndexedDexItem;
 import com.android.tools.r8.graph.KeyedDexItem;
 import com.android.tools.r8.graph.ObjectToOffsetMapping;
 import com.android.tools.r8.graph.PresortedComparable;
@@ -77,7 +77,6 @@ public class FileWriter {
 
   private final ObjectToOffsetMapping mapping;
   private final DexApplication application;
-  private final AppInfo appInfo;
   private final InternalOptions options;
   private final NamingLens namingLens;
   private final DexOutputBuffer dest = new DexOutputBuffer();
@@ -86,12 +85,10 @@ public class FileWriter {
   public FileWriter(
       ObjectToOffsetMapping mapping,
       DexApplication application,
-      AppInfo appinfo,
       InternalOptions options,
       NamingLens namingLens) {
     this.mapping = mapping;
     this.application = application;
-    this.appInfo = appinfo;
     this.options = options;
     this.namingLens = namingLens;
     this.mixedSectionOffsets = new MixedSectionOffsets();
@@ -316,10 +313,18 @@ public class FileWriter {
     }
   }
 
-  private <T extends DexItem> void writeFixedSectionItems(T[] items, int offset,
+  private <T extends IndexedDexItem> void writeFixedSectionItems(Collection<T> items, int offset,
       ThrowingConsumer<T, ApiLevelException> writer) throws ApiLevelException {
     assert dest.position() == offset;
     for (T item : items) {
+      writer.accept(item);
+    }
+  }
+
+  private void writeFixedSectionItems(DexProgramClass[] items, int offset,
+      ThrowingConsumer<DexProgramClass, ApiLevelException> writer) throws ApiLevelException {
+    assert dest.position() == offset;
+    for (DexProgramClass item : items) {
       writer.accept(item);
     }
   }
@@ -691,21 +696,21 @@ public class FileWriter {
     int size = 0;
     size += writeMapItem(Constants.TYPE_HEADER_ITEM, 0, 1);
     size += writeMapItem(Constants.TYPE_STRING_ID_ITEM, layout.stringIdsOffset,
-        mapping.getStrings().length);
+        mapping.getStrings().size());
     size += writeMapItem(Constants.TYPE_TYPE_ID_ITEM, layout.typeIdsOffset,
-        mapping.getTypes().length);
+        mapping.getTypes().size());
     size += writeMapItem(Constants.TYPE_PROTO_ID_ITEM, layout.protoIdsOffset,
-        mapping.getProtos().length);
+        mapping.getProtos().size());
     size += writeMapItem(Constants.TYPE_FIELD_ID_ITEM, layout.fieldIdsOffset,
-        mapping.getFields().length);
+        mapping.getFields().size());
     size += writeMapItem(Constants.TYPE_METHOD_ID_ITEM, layout.methodIdsOffset,
-        mapping.getMethods().length);
+        mapping.getMethods().size());
     size += writeMapItem(Constants.TYPE_CLASS_DEF_ITEM, layout.classDefsOffset,
         mapping.getClasses().length);
     size += writeMapItem(Constants.TYPE_CALL_SITE_ID_ITEM, layout.callSiteIdsOffset,
-        mapping.getCallSites().length);
+        mapping.getCallSites().size());
     size += writeMapItem(Constants.TYPE_METHOD_HANDLE_ITEM, layout.methodHandleIdsOffset,
-        mapping.getMethodHandles().length);
+        mapping.getMethodHandles().size());
     size += writeMapItem(Constants.TYPE_CODE_ITEM, layout.getCodesOffset(),
         mixedSectionOffsets.getCodes().size());
     size += writeMapItem(Constants.TYPE_DEBUG_INFO_ITEM, layout.getDebugInfosOffset(),
@@ -750,19 +755,19 @@ public class FileWriter {
     dest.putInt(0);
     dest.putInt(0);
     dest.putInt(layout.getMapOffset());
-    int numberOfStrings = mapping.getStrings().length;
+    int numberOfStrings = mapping.getStrings().size();
     dest.putInt(numberOfStrings);
     dest.putInt(numberOfStrings == 0 ? 0 : layout.stringIdsOffset);
-    int numberOfTypes = mapping.getTypes().length;
+    int numberOfTypes = mapping.getTypes().size();
     dest.putInt(numberOfTypes);
     dest.putInt(numberOfTypes == 0 ? 0 : layout.typeIdsOffset);
-    int numberOfProtos = mapping.getProtos().length;
+    int numberOfProtos = mapping.getProtos().size();
     dest.putInt(numberOfProtos);
     dest.putInt(numberOfProtos == 0 ? 0 : layout.protoIdsOffset);
-    int numberOfFields = mapping.getFields().length;
+    int numberOfFields = mapping.getFields().size();
     dest.putInt(numberOfFields);
     dest.putInt(numberOfFields == 0 ? 0 : layout.fieldIdsOffset);
-    int numberOfMethods = mapping.getMethods().length;
+    int numberOfMethods = mapping.getMethods().size();
     dest.putInt(numberOfMethods);
     dest.putInt(numberOfMethods == 0 ? 0 : layout.methodIdsOffset);
     int numberOfClasses = mapping.getClasses().length;
@@ -853,14 +858,14 @@ public class FileWriter {
       int offset = 0;
       return new Layout(
           offset = Constants.TYPE_HEADER_ITEM_SIZE,
-          offset += mapping.getStrings().length * Constants.TYPE_STRING_ID_ITEM_SIZE,
-          offset += mapping.getTypes().length * Constants.TYPE_TYPE_ID_ITEM_SIZE,
-          offset += mapping.getProtos().length * Constants.TYPE_PROTO_ID_ITEM_SIZE,
-          offset += mapping.getFields().length * Constants.TYPE_FIELD_ID_ITEM_SIZE,
-          offset += mapping.getMethods().length * Constants.TYPE_METHOD_ID_ITEM_SIZE,
+          offset += mapping.getStrings().size() * Constants.TYPE_STRING_ID_ITEM_SIZE,
+          offset += mapping.getTypes().size() * Constants.TYPE_TYPE_ID_ITEM_SIZE,
+          offset += mapping.getProtos().size() * Constants.TYPE_PROTO_ID_ITEM_SIZE,
+          offset += mapping.getFields().size() * Constants.TYPE_FIELD_ID_ITEM_SIZE,
+          offset += mapping.getMethods().size() * Constants.TYPE_METHOD_ID_ITEM_SIZE,
           offset += mapping.getClasses().length * Constants.TYPE_CLASS_DEF_ITEM_SIZE,
-          offset += mapping.getCallSites().length * Constants.TYPE_CALL_SITE_ID_ITEM_SIZE,
-          offset += mapping.getMethodHandles().length * Constants.TYPE_METHOD_HANDLE_ITEM_SIZE);
+          offset += mapping.getCallSites().size() * Constants.TYPE_CALL_SITE_ID_ITEM_SIZE,
+          offset += mapping.getMethodHandles().size() * Constants.TYPE_METHOD_HANDLE_ITEM_SIZE);
     }
 
     int getDataSectionSize() {
@@ -1224,9 +1229,13 @@ public class FileWriter {
       return lookup(code, codes);
     }
 
-    private <T> void setOffsetFor(T item, int offset, Map<T, Integer> table) {
-      Integer old = table.put(item, offset);
-      assert old != null;
+    private <T> void setOffsetFor(T item, int offset, Object2IntMap<T> map) {
+      int old = map.put(item, offset);
+      assert old <= NOT_SET;
+    }
+
+    private <T> void setOffsetFor(T item, int offset, Reference2IntMap<T> map) {
+      int old = map.put(item, offset);
       assert old <= NOT_SET;
     }
 

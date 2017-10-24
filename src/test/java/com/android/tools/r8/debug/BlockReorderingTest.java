@@ -3,8 +3,10 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.debug;
 
+import com.android.tools.r8.ToolHelper;
+import com.android.tools.r8.ToolHelper.DexVm.Version;
+import org.junit.Assume;
 import org.junit.BeforeClass;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -18,13 +20,15 @@ public class BlockReorderingTest extends DebugTestBase {
   @BeforeClass
   public static void setUp() throws Exception {
     // Force inversion of all conditionals to reliably construct a regression test for incorrect
-    // line information when reording blocks.
+    // line information when reordering blocks.
     setUp(options -> options.testing.invertConditionals = true, null);
   }
 
   @Test
-  @Ignore("b/65618023")
   public void testConditionalReturn() throws Throwable {
+    Assume.assumeTrue(
+        "Older runtimes incorrectly step out of function: b/67671565",
+        ToolHelper.getDexVm().getVersion().isNewerThan(Version.V6_0_1));
     final String method = "conditionalReturn";
     runDebugTest(CLASS,
         breakpoint(CLASS, method),
@@ -39,8 +43,10 @@ public class BlockReorderingTest extends DebugTestBase {
   }
 
   @Test
-  @Ignore("b/65618023")
   public void testInvertConditionalReturn() throws Throwable {
+    Assume.assumeTrue(
+        "Older runtimes incorrectly step out of function: b/67671565",
+        ToolHelper.getDexVm().getVersion().isNewerThan(Version.V6_0_1));
     final String method = "invertConditionalReturn";
     runDebugTest(CLASS,
         breakpoint(CLASS, method),
@@ -55,8 +61,10 @@ public class BlockReorderingTest extends DebugTestBase {
   }
 
   @Test
-  @Ignore("b/65618023")
   public void testFallthroughReturn() throws Throwable {
+    Assume.assumeTrue(
+        "Older runtimes incorrectly step out of function: b/67671565",
+        ToolHelper.getDexVm().getVersion().isNewerThan(Version.V6_0_1));
     final String method = "fallthroughReturn";
     runDebugTest(CLASS,
         breakpoint(CLASS, method),

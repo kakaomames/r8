@@ -33,6 +33,7 @@ import com.android.tools.r8.ir.code.Cmp;
 import com.android.tools.r8.ir.code.Cmp.Bias;
 import com.android.tools.r8.ir.code.ConstClass;
 import com.android.tools.r8.ir.code.ConstMethodHandle;
+import com.android.tools.r8.ir.code.ConstMethodType;
 import com.android.tools.r8.ir.code.ConstNumber;
 import com.android.tools.r8.ir.code.ConstString;
 import com.android.tools.r8.ir.code.ConstType;
@@ -66,6 +67,7 @@ import com.android.tools.r8.ir.code.NumberConversion;
 import com.android.tools.r8.ir.code.NumericType;
 import com.android.tools.r8.ir.code.Or;
 import com.android.tools.r8.ir.code.Phi;
+import com.android.tools.r8.ir.code.Position;
 import com.android.tools.r8.ir.code.Rem;
 import com.android.tools.r8.ir.code.Return;
 import com.android.tools.r8.ir.code.Shl;
@@ -209,6 +211,13 @@ public class IRBuilder {
 
     int predecessorCount() {
       return normalPredecessors.size() + exceptionalPredecessors.size();
+    }
+
+    IntSet allSuccessors() {
+      IntSet all = new IntArraySet(normalSuccessors.size() + exceptionalSuccessors.size());
+      all.addAll(normalSuccessors);
+      all.addAll(exceptionalSuccessors);
+      return all;
     }
 
     BlockInfo split(
@@ -375,6 +384,9 @@ public class IRBuilder {
     // but before handle-exit (which does not maintain predecessor counts).
     assert verifyFilledPredecessors();
 
+    // Insert debug positions so all position changes are marked by an explicit instruction.
+    boolean hasDebugPositions = insertDebugPositions();
+
     // Clear all reaching definitions to free up memory (and avoid invalid use).
     for (BasicBlock block : blocks) {
       block.clearCurrentDefinitions();
@@ -384,12 +396,12 @@ public class IRBuilder {
     // same phi moves in multiple blocks.
     joinPredecessorsWithIdenticalPhis();
 
+    // Package up the IR code.
+    IRCode ir = new IRCode(method, blocks, valueNumberGenerator, hasDebugPositions);
+
     // Split critical edges to make sure that we have a place to insert phi moves if
     // necessary.
-    splitCriticalEdges();
-
-    // Package up the IR code.
-    IRCode ir = new IRCode(method, blocks, valueNumberGenerator);
+    ir.splitCriticalEdges();
 
     if (options.testing.invertConditionals) {
       invertConditionalsForTesting(ir);
@@ -406,6 +418,41 @@ public class IRBuilder {
 
     assert ir.isConsistentSSA();
     return ir;
+  }
+
+  private boolean insertDebugPositions() {
+    boolean hasDebugPositions = false;
+    if (!options.debug) {
+      return hasDebugPositions;
+    }
+    for (BasicBlock block : blocks) {
+      InstructionListIterator it = block.listIterator();
+      Position current = null;
+      while (it.hasNext()) {
+        Instruction instruction = it.next();
+        Position position = instruction.getPosition();
+        if (instruction.isMoveException()) {
+          assert current == null;
+          current = position;
+          hasDebugPositions = hasDebugPositions || position.isSome();
+        } else if (instruction.isDebugPosition()) {
+          hasDebugPositions = true;
+          if (position.equals(current)) {
+            it.removeOrReplaceByDebugLocalRead();
+          } else {
+            current = position;
+          }
+        } else if (position.isSome() && !position.equals(current)) {
+          DebugPosition positionChange = new DebugPosition();
+          positionChange.setPosition(position);
+          it.previous();
+          it.add(positionChange);
+          it.next();
+          current = position;
+        }
+      }
+    }
+    return hasDebugPositions;
   }
 
   private void clearCanonicalizationMaps() {
@@ -484,10 +531,12 @@ public class IRBuilder {
     assert moveExceptionDest >= 0;
     int targetIndex = source.instructionIndex(moveExceptionItem.targetOffset);
     Value out = writeRegister(moveExceptionDest, MoveType.OBJECT, ThrowingInfo.NO_THROW, null);
+    Position position = source.getDebugPositionAtOffset(moveExceptionItem.targetOffset);
     MoveException moveException = new MoveException(out);
-    moveException.setPosition(source.getDebugPositionAtOffset(moveExceptionItem.targetOffset));
+    moveException.setPosition(position);
     currentBlock.add(moveException);
-    currentBlock.add(new Goto());
+    Goto exit = new Goto();
+    currentBlock.add(exit);
     BasicBlock targetBlock = getTarget(moveExceptionItem.targetOffset);
     currentBlock.link(targetBlock);
     addToWorklist(targetBlock, targetIndex);
@@ -542,11 +591,6 @@ public class IRBuilder {
         null);
     assert !value.hasLocalInfo();
     addInstruction(new DebugLocalUninitialized(type, value));
-  }
-
-  public void addDebugPosition(int line, DexString file) {
-    // Always add positions as they influence release builds (ie, stack traces).
-    addInstruction(new DebugPosition(line, file));
   }
 
   private void addDebugLocalWrite(MoveType type, int dest, Value in) {
@@ -642,6 +686,13 @@ public class IRBuilder {
       currentBlock.listIterator(write).removeOrReplaceByDebugLocalRead();
     } else {
       instruction.outValue().clearLocalInfo();
+    }
+  }
+
+  public void addDebugPosition(Position position) {
+    if (options.debug) {
+      assert source.getCurrentPosition().equals(position);
+      addInstruction(new DebugPosition());
     }
   }
 
@@ -766,6 +817,7 @@ public class IRBuilder {
           }
         }
         it.add(instruction);
+        instruction.setPosition(Position.none());
       } else {
         add(instruction);
       }
@@ -810,6 +862,19 @@ public class IRBuilder {
     }
     Value out = writeRegister(dest, MoveType.OBJECT, ThrowingInfo.CAN_THROW);
     ConstMethodHandle instruction = new ConstMethodHandle(out, methodHandle);
+    add(instruction);
+  }
+
+  public void addConstMethodType(int dest, DexProto methodType)
+      throws ApiLevelException {
+    if (!options.canUseConstantMethodType()) {
+      throw new ApiLevelException(
+          AndroidApiLevel.P,
+          "Const-method-type",
+          null /* sourceString */);
+    }
+    Value out = writeRegister(dest, MoveType.OBJECT, ThrowingInfo.CAN_THROW);
+    ConstMethodType instruction = new ConstMethodType(out, methodType);
     add(instruction);
   }
 
@@ -1000,11 +1065,20 @@ public class IRBuilder {
 
   public void addInvoke(Type type, DexItem item, DexProto callSiteProto, List<Value> arguments)
       throws ApiLevelException {
-    if (type == Invoke.Type.POLYMORPHIC && !options.canUseInvokePolymorphic()) {
-      throw new ApiLevelException(
-          AndroidApiLevel.O,
-          "MethodHandle.invoke and MethodHandle.invokeExact",
-          null /* sourceString */);
+    if (type == Invoke.Type.POLYMORPHIC) {
+      assert item instanceof DexMethod;
+      if (!options.canUseInvokePolymorphic()) {
+        throw new ApiLevelException(
+            AndroidApiLevel.O,
+            "MethodHandle.invoke and MethodHandle.invokeExact",
+            null /* sourceString */);
+      } else if (!options.canUseInvokePolymorphicOnVarHandle()
+          && ((DexMethod) item).getHolder() == options.itemFactory.varHandleType) {
+        throw new ApiLevelException(
+            AndroidApiLevel.P,
+            "Call to polymorphic signature of VarHandle",
+            null /* sourceString */);
+      }
     }
     add(Invoke.create(type, item, callSiteProto, null, arguments));
   }
@@ -1193,12 +1267,13 @@ public class IRBuilder {
     assert !out.hasLocalInfo();
     MoveException instruction = new MoveException(out);
     assert !instruction.instructionTypeCanThrow();
-    if (!currentBlock.getInstructions().isEmpty()
-        && currentBlock.getInstructions().getLast().isDebugPosition()) {
-      DebugPosition position = currentBlock.getInstructions().getLast().asDebugPosition();
-      position.moveDebugValues(instruction);
-      instruction.setPosition(position);
-      currentBlock.removeInstruction(position);
+    if (currentBlock.getInstructions().size() == 1 && currentBlock.entry().isDebugPosition()) {
+      InstructionListIterator it = currentBlock.listIterator();
+      Instruction entry = it.next();
+      assert entry.getPosition().equals(source.getCurrentPosition());
+      attachLocalValues(instruction);
+      it.replaceCurrentInstruction(instruction);
+      return;
     }
     if (!currentBlock.getInstructions().isEmpty()) {
       throw new CompilationError("Invalid MoveException instruction encountered. "
@@ -1265,14 +1340,18 @@ public class IRBuilder {
 
   public void addReturn(MoveType type, int value) {
     Value in = readRegister(value, type);
-    source.buildPostlude(this);
-    addInstruction(new Return(in, type));
-    closeCurrentBlock();
+    addReturn(new Return(in, type));
   }
 
   public void addReturn() {
+    addReturn(new Return());
+  }
+
+  private void addReturn(Return ret) {
+    // Attach the live locals to the return instruction to avoid a local change on monitor exit.
+    attachLocalValues(ret);
     source.buildPostlude(this);
-    addInstruction(new Return());
+    addInstruction(ret);
     closeCurrentBlock();
   }
 
@@ -1675,6 +1754,11 @@ public class IRBuilder {
 
   // Private instruction helpers.
   private void addInstruction(Instruction ir) {
+    addInstruction(ir, source.getCurrentPosition());
+  }
+
+  private void addInstruction(Instruction ir, Position position) {
+    ir.setPosition(position);
     attachLocalValues(ir);
     currentBlock.add(ir);
     if (ir.instructionTypeCanThrow()) {
@@ -1955,45 +2039,6 @@ public class IRBuilder {
       block.removePhisByIndex(operandsToRemove);
     }
     blocks.addAll(blocksToAdd);
-  }
-
-  private void splitCriticalEdges() {
-    List<BasicBlock> newBlocks = new ArrayList<>();
-    for (BasicBlock block : blocks) {
-      // We are using a spilling register allocator that might need to insert moves at
-      // all critical edges, so we always split them all.
-      List<BasicBlock> predecessors = block.getPredecessors();
-      if (predecessors.size() <= 1) {
-        continue;
-      }
-      // If any of the edges to the block are critical, we need to insert new blocks on each
-      // containing the move-exception instruction which must remain the first instruction.
-      if (block.entry() instanceof MoveException) {
-        block.splitCriticalExceptionEdges(valueNumberGenerator,
-            newBlock -> {
-              newBlock.setNumber(blocks.size() + newBlocks.size());
-              newBlocks.add(newBlock);
-            });
-        continue;
-      }
-      for (int predIndex = 0; predIndex < predecessors.size(); predIndex++) {
-        BasicBlock pred = predecessors.get(predIndex);
-        if (!pred.hasOneNormalExit()) {
-          // Critical edge: split it and inject a new block into which the
-          // phi moves can be inserted. The new block is created with the
-          // correct predecessor and successor structure. It is inserted
-          // at the end of the list of blocks disregarding branching
-          // structure.
-          int blockNumber = blocks.size() + newBlocks.size();
-          BasicBlock newBlock = BasicBlock.createGotoBlock(block, blockNumber);
-          newBlocks.add(newBlock);
-          pred.replaceSuccessor(block, newBlock);
-          newBlock.getPredecessors().add(pred);
-          predecessors.set(predIndex, newBlock);
-        }
-      }
-    }
-    blocks.addAll(newBlocks);
   }
 
   // Other stuff.

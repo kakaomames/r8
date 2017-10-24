@@ -5,6 +5,7 @@ package com.android.tools.r8.shaking;
 
 import com.android.tools.r8.dex.IndexedItemCollection;
 import com.android.tools.r8.errors.CompilationError;
+import com.android.tools.r8.errors.Unreachable;
 import com.android.tools.r8.graph.AppInfoWithSubtyping;
 import com.android.tools.r8.graph.Descriptor;
 import com.android.tools.r8.graph.DexAnnotation;
@@ -23,6 +24,7 @@ import com.android.tools.r8.graph.DexProgramClass;
 import com.android.tools.r8.graph.DexProto;
 import com.android.tools.r8.graph.DexString;
 import com.android.tools.r8.graph.DexType;
+import com.android.tools.r8.graph.DirectMappedDexApplication;
 import com.android.tools.r8.graph.GraphLense;
 import com.android.tools.r8.graph.KeyedDexItem;
 import com.android.tools.r8.graph.PresortedComparable;
@@ -83,7 +85,7 @@ public class Enqueuer {
   private Map<DexType, Set<DexField>> staticFieldsWritten = Maps.newIdentityHashMap();
 
   private final List<SemanticsProvider> extensions = new ArrayList<>();
-  private final Map<Class, Object> extensionsState = new HashMap<>();
+  private final Map<Class<?>, Object> extensionsState = new HashMap<>();
 
   /**
    * This map keeps a view of all virtual methods that are reachable from virtual invokes. A method
@@ -806,10 +808,11 @@ public class Enqueuer {
             .entrySet()) {
           allLive.addAll(entry.getValue().getItems());
         }
-        Set reachableNotLive = Sets.difference(allLive, liveMethods.getItems());
+        Set<DexEncodedMethod> reachableNotLive = Sets.difference(allLive, liveMethods.getItems());
         Log.debug(getClass(), "%s methods are reachable but not live", reachableNotLive.size());
         Log.info(getClass(), "Only reachable: %s", reachableNotLive);
-        Set liveButNotInstantiated = Sets.difference(liveTypes, instantiatedTypes.getItems());
+        Set<DexType> liveButNotInstantiated =
+            Sets.difference(liveTypes, instantiatedTypes.getItems());
         Log.debug(getClass(), "%s classes are live but not instantiated",
             liveButNotInstantiated.size());
         Log.info(getClass(), "Live but not instantiated: %s", liveButNotInstantiated);
@@ -918,22 +921,22 @@ public class Enqueuer {
 
   SortedSet<DexField> collectInstanceFieldsRead() {
     return ImmutableSortedSet.copyOf(
-        PresortedComparable::slowCompareTo, collectFields(instanceFieldsRead));
+        PresortedComparable<DexField>::slowCompareTo, collectFields(instanceFieldsRead));
   }
 
   SortedSet<DexField> collectInstanceFieldsWritten() {
     return ImmutableSortedSet.copyOf(
-        PresortedComparable::slowCompareTo, collectFields(instanceFieldsWritten));
+        PresortedComparable<DexField>::slowCompareTo, collectFields(instanceFieldsWritten));
   }
 
   SortedSet<DexField> collectStaticFieldsRead() {
     return ImmutableSortedSet.copyOf(
-        PresortedComparable::slowCompareTo, collectFields(staticFieldsRead));
+        PresortedComparable<DexField>::slowCompareTo, collectFields(staticFieldsRead));
   }
 
   SortedSet<DexField> collectStaticFieldsWritten() {
     return ImmutableSortedSet.copyOf(
-        PresortedComparable::slowCompareTo, collectFields(staticFieldsWritten));
+        PresortedComparable<DexField>::slowCompareTo, collectFields(staticFieldsWritten));
   }
 
   private Set<DexField> collectReachedFields(Map<DexType, Set<DexField>> map,
@@ -953,13 +956,13 @@ public class Enqueuer {
   }
 
   SortedSet<DexField> collectFieldsRead() {
-    return ImmutableSortedSet.copyOf(PresortedComparable::slowCompareTo,
+    return ImmutableSortedSet.copyOf(PresortedComparable<DexField>::slowCompareTo,
         Sets.union(collectReachedFields(instanceFieldsRead, this::tryLookupInstanceField),
             collectReachedFields(staticFieldsRead, this::tryLookupStaticField)));
   }
 
   SortedSet<DexField> collectFieldsWritten() {
-    return ImmutableSortedSet.copyOf(PresortedComparable::slowCompareTo,
+    return ImmutableSortedSet.copyOf(PresortedComparable<DexField>::slowCompareTo,
         Sets.union(collectReachedFields(instanceFieldsWritten, this::tryLookupInstanceField),
             collectReachedFields(staticFieldsWritten, this::tryLookupStaticField)));
   }
@@ -1110,7 +1113,7 @@ public class Enqueuer {
     /**
      * Set of all items that have to be kept independent of whether they are used.
      */
-    public final Set<DexItem> pinnedItems;
+    final Set<DexItem> pinnedItems;
     /**
      * All items with assumenosideeffects rule.
      */
@@ -1126,28 +1129,28 @@ public class Enqueuer {
     /**
      * Map from the class of an extension to the state it produced.
      */
-    public final Map<Class, Object> extensions;
+    final Map<Class<?>, Object> extensions;
     /**
      * A set of types that have been removed by the {@link TreePruner}.
      */
-    public final Set<DexType> prunedTypes;
+    final Set<DexType> prunedTypes;
 
     private AppInfoWithLiveness(AppInfoWithSubtyping appInfo, Enqueuer enqueuer) {
       super(appInfo);
-      this.liveTypes =
-          ImmutableSortedSet.copyOf(PresortedComparable::slowCompareTo, enqueuer.liveTypes);
+      this.liveTypes = ImmutableSortedSet.copyOf(
+          PresortedComparable<DexType>::slowCompareTo, enqueuer.liveTypes);
       this.instantiatedTypes = ImmutableSortedSet.copyOf(
-          PresortedComparable::slowCompareTo, enqueuer.instantiatedTypes.getItems());
-      this.targetedMethods = toDescriptorSet(enqueuer.targetedMethods.getItems());
-      this.liveMethods = toDescriptorSet(enqueuer.liveMethods.getItems());
-      this.liveFields = toDescriptorSet(enqueuer.liveFields.getItems());
+          PresortedComparable<DexType>::slowCompareTo, enqueuer.instantiatedTypes.getItems());
+      this.targetedMethods = toSortedDescriptorSet(enqueuer.targetedMethods.getItems());
+      this.liveMethods = toSortedDescriptorSet(enqueuer.liveMethods.getItems());
+      this.liveFields = toSortedDescriptorSet(enqueuer.liveFields.getItems());
       this.instanceFieldReads = enqueuer.collectInstanceFieldsRead();
       this.instanceFieldWrites = enqueuer.collectInstanceFieldsWritten();
       this.staticFieldReads = enqueuer.collectStaticFieldsRead();
       this.staticFieldWrites = enqueuer.collectStaticFieldsWritten();
       this.fieldsRead = enqueuer.collectFieldsRead();
       this.fieldsWritten = enqueuer.collectFieldsWritten();
-      this.pinnedItems = ImmutableSet.copyOf(enqueuer.pinnedItems);
+      this.pinnedItems = rewritePinnedItemsToDescriptors(enqueuer.pinnedItems);
       this.virtualInvokes = joinInvokedMethods(enqueuer.virtualInvokes);
       this.superInvokes = joinInvokedMethods(enqueuer.superInvokes);
       this.directInvokes = joinInvokedMethods(enqueuer.directInvokes);
@@ -1176,6 +1179,7 @@ public class Enqueuer {
       this.fieldsRead = previous.fieldsRead;
       // TODO(herhut): We remove fields that are only written, so maybe update this.
       this.fieldsWritten = previous.fieldsWritten;
+      assert assertNoItemRemoved(previous.pinnedItems, removedClasses);
       this.pinnedItems = previous.pinnedItems;
       this.noSideEffects = previous.noSideEffects;
       this.assumedValues = previous.assumedValues;
@@ -1190,9 +1194,11 @@ public class Enqueuer {
       assert Sets.intersection(instanceFieldWrites, staticFieldWrites).size() == 0;
     }
 
-    private AppInfoWithLiveness(AppInfoWithLiveness previous, GraphLense lense) {
-      super(previous, lense);
-      this.liveTypes = previous.liveTypes;
+    private AppInfoWithLiveness(AppInfoWithLiveness previous,
+        DirectMappedDexApplication application,
+        GraphLense lense) {
+      super(application, lense);
+      this.liveTypes = rewriteItems(previous.liveTypes, lense::lookupType);
       this.instantiatedTypes = rewriteItems(previous.instantiatedTypes, lense::lookupType);
       this.targetedMethods = rewriteItems(previous.targetedMethods, lense::lookupMethod);
       this.liveMethods = rewriteItems(previous.liveMethods, lense::lookupMethod);
@@ -1203,19 +1209,60 @@ public class Enqueuer {
       this.staticFieldWrites = rewriteItems(previous.staticFieldWrites, lense::lookupField);
       this.fieldsRead = rewriteItems(previous.fieldsRead, lense::lookupField);
       this.fieldsWritten = rewriteItems(previous.fieldsWritten, lense::lookupField);
-      // TODO(herhut): Migrate these to Descriptors, as well.
-      this.pinnedItems = previous.pinnedItems;
-      this.noSideEffects = previous.noSideEffects;
-      this.assumedValues = previous.assumedValues;
+      this.pinnedItems = rewriteMixedItems(previous.pinnedItems, lense);
       this.virtualInvokes = rewriteItems(previous.virtualInvokes, lense::lookupMethod);
       this.superInvokes = rewriteItems(previous.superInvokes, lense::lookupMethod);
       this.directInvokes = rewriteItems(previous.directInvokes, lense::lookupMethod);
       this.staticInvokes = rewriteItems(previous.staticInvokes, lense::lookupMethod);
+      this.prunedTypes = rewriteItems(previous.prunedTypes, lense::lookupType);
+      // TODO(herhut): Migrate these to Descriptors, as well.
+      assert assertNotModifiedByLense(previous.noSideEffects.keySet(), lense);
+      this.noSideEffects = previous.noSideEffects;
+      assert assertNotModifiedByLense(previous.assumedValues.keySet(), lense);
+      this.assumedValues = previous.assumedValues;
+      assert assertNotModifiedByLense(previous.alwaysInline, lense);
       this.alwaysInline = previous.alwaysInline;
       this.extensions = previous.extensions;
-      this.prunedTypes = rewriteItems(previous.prunedTypes, lense::lookupType);
-      assert Sets.intersection(instanceFieldReads, staticFieldReads).size() == 0;
-      assert Sets.intersection(instanceFieldWrites, staticFieldWrites).size() == 0;
+      // Sanity check sets after rewriting.
+      assert Sets.intersection(instanceFieldReads, staticFieldReads).isEmpty();
+      assert Sets.intersection(instanceFieldWrites, staticFieldWrites).isEmpty();
+    }
+
+    private boolean assertNoItemRemoved(Collection<DexItem> items, Collection<DexType> types) {
+      Set<DexType> typeSet = ImmutableSet.copyOf(types);
+      for (DexItem item : items) {
+        if (item instanceof DexType) {
+          assert !typeSet.contains(item);
+        } else if (item instanceof DexMethod) {
+          assert !typeSet.contains(((DexMethod) item).getHolder());
+        } else if (item instanceof DexField) {
+          assert !typeSet.contains(((DexField) item).getHolder());
+        } else {
+          assert false;
+        }
+      }
+      return true;
+    }
+
+    private boolean assertNotModifiedByLense(Iterable<DexItem> items, GraphLense lense) {
+      for (DexItem item : items) {
+        if (item instanceof DexClass) {
+          DexType type = ((DexClass) item).type;
+          assert lense.lookupType(type, null) == type;
+        } else if (item instanceof DexEncodedMethod) {
+          DexEncodedMethod method = (DexEncodedMethod) item;
+          // We only allow changes to bridge methods, as these get retargeted even if they
+          // are kept.
+          assert method.accessFlags.isBridge()
+              || lense.lookupMethod(method.method, null) == method.method;
+        } else if (item instanceof DexEncodedField) {
+          DexField field = ((DexEncodedField) item).field;
+          assert lense.lookupField(field, null) == field;
+        } else {
+          assert false;
+        }
+      }
+      return true;
     }
 
     private SortedSet<DexMethod> joinInvokedMethods(Map<DexType, Set<DexMethod>> invokes) {
@@ -1225,12 +1272,29 @@ public class Enqueuer {
       return builder.build();
     }
 
-    private <T extends PresortedComparable<T>> SortedSet<T> toDescriptorSet(
+    private <T extends PresortedComparable<T>> SortedSet<T> toSortedDescriptorSet(
         Set<? extends KeyedDexItem<T>> set) {
       ImmutableSortedSet.Builder<T> builder =
-          new ImmutableSortedSet.Builder<>(PresortedComparable::slowCompareTo);
+          new ImmutableSortedSet.Builder<>(PresortedComparable<T>::slowCompareTo);
       for (KeyedDexItem<T> item : set) {
         builder.add(item.getKey());
+      }
+      return builder.build();
+    }
+
+    private ImmutableSet<DexItem> rewritePinnedItemsToDescriptors(Collection<DexItem> source) {
+      ImmutableSet.Builder<DexItem> builder = ImmutableSet.builder();
+      for (DexItem item : source) {
+        // TODO(67934123) There should be a common interface to extract this information.
+        if (item instanceof DexClass) {
+          builder.add(((DexClass) item).type);
+        } else if (item instanceof DexEncodedMethod) {
+          builder.add(((DexEncodedMethod) item).method);
+        } else if (item instanceof DexEncodedField) {
+          builder.add(((DexEncodedField) item).field);
+        } else {
+          throw new Unreachable();
+        }
       }
       return builder.build();
     }
@@ -1245,6 +1309,24 @@ public class Enqueuer {
       return builder.build();
     }
 
+    private static ImmutableSet<DexItem> rewriteMixedItems(
+        Set<DexItem> original, GraphLense lense) {
+      ImmutableSet.Builder<DexItem> builder = ImmutableSet.builder();
+      for (DexItem item : original) {
+        // TODO(67934123) There should be a common interface to perform the dispatch.
+        if (item instanceof DexType) {
+          builder.add(lense.lookupType((DexType) item, null));
+        } else if (item instanceof DexMethod) {
+          builder.add(lense.lookupMethod((DexMethod) item, null));
+        } else if (item instanceof DexField) {
+          builder.add(lense.lookupField((DexField) item, null));
+        } else {
+          throw new Unreachable();
+        }
+      }
+      return builder.build();
+    }
+
     private static <T> Set<T> mergeSets(Collection<T> first, Collection<T> second) {
       ImmutableSet.Builder<T> builder = ImmutableSet.builder();
       builder.addAll(first);
@@ -1253,7 +1335,7 @@ public class Enqueuer {
     }
 
     @SuppressWarnings("unchecked")
-    public <T> T getExtension(Class extension, T defaultValue) {
+    public <T> T getExtension(Class<?> extension, T defaultValue) {
       if (extensions.containsKey(extension)) {
         return (T) extensions.get(extension);
       } else {
@@ -1261,7 +1343,7 @@ public class Enqueuer {
       }
     }
 
-    public <T> void setExtension(Class extension, T value) {
+    public <T> void setExtension(Class<?> extension, T value) {
       assert !extensions.containsKey(extension);
       extensions.put(extension, value);
     }
@@ -1276,6 +1358,26 @@ public class Enqueuer {
       return this;
     }
 
+    // TODO(67934123) Unify into one method,
+    public boolean isPinned(DexType item) {
+      return pinnedItems.contains(item);
+    }
+
+    // TODO(67934123) Unify into one method,
+    public boolean isPinned(DexMethod item) {
+      return pinnedItems.contains(item);
+    }
+
+    // TODO(67934123) Unify into one method,
+    public boolean isPinned(DexField item) {
+      return pinnedItems.contains(item);
+    }
+
+
+    public Iterable<DexItem> getPinnedItems() {
+      return pinnedItems;
+    }
+
     /**
      * Returns a copy of this AppInfoWithLiveness where the set of classes is pruned using the
      * given DexApplication object.
@@ -1285,9 +1387,10 @@ public class Enqueuer {
       return new AppInfoWithLiveness(this, application, removedClasses);
     }
 
-    public AppInfoWithLiveness rewrittenWithLense(GraphLense lense) {
+    public AppInfoWithLiveness rewrittenWithLense(DirectMappedDexApplication application,
+        GraphLense lense) {
       assert lense.isContextFree();
-      return new AppInfoWithLiveness(this, lense);
+      return new AppInfoWithLiveness(this, application, lense);
     }
 
     /**

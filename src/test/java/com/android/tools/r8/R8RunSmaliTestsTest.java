@@ -7,7 +7,6 @@ import static org.junit.Assert.assertEquals;
 
 import com.android.tools.r8.ToolHelper.DexVm;
 import com.android.tools.r8.ToolHelper.DexVm.Version;
-import com.android.tools.r8.dex.Marker.Tool;
 import com.android.tools.r8.shaking.ProguardRuleParserException;
 import com.android.tools.r8.utils.StringUtils;
 import com.google.common.collect.ImmutableList;
@@ -138,8 +137,7 @@ public class R8RunSmaliTestsTest {
   }
 
   @Test
-  public void SmaliTest()
-      throws IOException, ProguardRuleParserException, ExecutionException, CompilationException {
+  public void SmaliTest() throws Exception {
     File originalDexFile = Paths.get(SMALI_DIR, directoryName, dexFileName).toFile();
     String outputPath = temp.getRoot().getCanonicalPath();
     ToolHelper.runR8(originalDexFile.getCanonicalPath(), outputPath);

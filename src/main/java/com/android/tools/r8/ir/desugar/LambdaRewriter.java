@@ -46,7 +46,6 @@ public class LambdaRewriter {
   private static final String LOOKUP_TYPE_DESCR = "Ljava/lang/invoke/MethodHandles$Lookup;";
   private static final String METHODTYPE_TYPE_DESCR = "Ljava/lang/invoke/MethodType;";
   private static final String METHODHANDLE_TYPE_DESCR = "Ljava/lang/invoke/MethodHandle;";
-  private static final String OBJECT_ARRAY_TYPE_DESCR = "[Ljava/lang/Object;";
   private static final String SERIALIZABLE_TYPE_DESCR = "Ljava/io/Serializable;";
   private static final String SERIALIZED_LAMBDA_TYPE_DESCR = "Ljava/lang/invoke/SerializedLambda;";
 
@@ -95,7 +94,7 @@ public class LambdaRewriter {
   public LambdaRewriter(IRConverter converter) {
     assert converter != null;
     this.converter = converter;
-    this.factory = converter.application.dexItemFactory;
+    this.factory = converter.appInfo.dexItemFactory;
     this.appInfo = converter.appInfo;
 
     DexType metafactoryType = factory.createType(METAFACTORY_TYPE_DESCR);
@@ -103,7 +102,6 @@ public class LambdaRewriter {
     DexType lookupType = factory.createType(LOOKUP_TYPE_DESCR);
     DexType methodTypeType = factory.createType(METHODTYPE_TYPE_DESCR);
     DexType methodHandleType = factory.createType(METHODHANDLE_TYPE_DESCR);
-    DexType objectArrayType = factory.createType(OBJECT_ARRAY_TYPE_DESCR);
 
     this.metafactoryMethod = factory.createMethod(metafactoryType,
         factory.createProto(callSiteType, lookupType, factory.stringType, methodTypeType,
@@ -112,7 +110,7 @@ public class LambdaRewriter {
 
     this.metafactoryAltMethod = factory.createMethod(metafactoryType,
         factory.createProto(callSiteType, lookupType, factory.stringType, methodTypeType,
-            objectArrayType),
+            factory.objectArrayType),
         factory.createString(METAFACTORY_ALT_METHOD_NAME));
 
     this.constructorName = factory.createString(Constants.INSTANCE_INITIALIZER_NAME);
@@ -203,7 +201,7 @@ public class LambdaRewriter {
   }
 
   /** Generates lambda classes and adds them to the builder. */
-  public void synthesizeLambdaClasses(Builder builder) throws ApiLevelException {
+  public void synthesizeLambdaClasses(Builder<?> builder) throws ApiLevelException {
     for (LambdaClass lambdaClass : knownLambdaClasses.values()) {
       DexProgramClass synthesizedClass = lambdaClass.synthesizeLambdaClass();
       converter.optimizeSynthesizedClass(synthesizedClass);
@@ -226,7 +224,7 @@ public class LambdaRewriter {
   }
 
   private boolean isInMainDexList(DexType type) {
-    return converter.application.mainDexList.contains(type);
+    return converter.appInfo.isInMainDexList(type);
   }
 
   // Returns a lambda class corresponding to the lambda descriptor and context,
@@ -315,6 +313,7 @@ public class LambdaRewriter {
     InvokeDirect constructorCall = new InvokeDirect(
         lambdaClass.constructor, null /* no return value */, arguments);
     instructions.add(constructorCall);
+    constructorCall.setPosition(newInstance.getPosition());
 
     // If we don't have catch handlers we are done.
     if (!constructorCall.getBlock().hasCatchHandlers()) {

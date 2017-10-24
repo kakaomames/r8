@@ -3,7 +3,11 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.debug;
 
-import org.junit.Ignore;
+import static org.hamcrest.core.IsNot.not;
+
+import com.android.tools.r8.ToolHelper;
+import com.android.tools.r8.ToolHelper.DexVm;
+import org.junit.Assume;
 import org.junit.Test;
 
 /**
@@ -71,30 +75,37 @@ public class SynchronizedBlockTest extends DebugTestBase {
   }
 
   @Test
-  @Ignore("b/65567013")
   public void testThrowingBlock() throws Throwable {
+    Assume.assumeThat(
+        "Connection timeout on 6.0.1 runtime. b/67671771",
+        ToolHelper.getDexVm().getVersion(), not(DexVm.ART_6_0_1_TARGET.getVersion()));
     final String method = "throwingBlock";
     runDebugTest(CLASS,
         breakpoint(CLASS, method),
         run(),
         checkLine(FILE, 25),
         checkLocal("obj"),
+        checkNoLocal("x"),
         stepOver(),
         checkLine(FILE, 26),
         checkLocal("obj"),
         checkLocal("x"),
+        checkNoLocal("y"),
         stepOver(),
         checkLine(FILE, 27),
         checkLocal("obj"),
         checkLocal("x"),
+        checkNoLocal("y"),
         stepOver(),
         checkLine(FILE, 28), // synchronized block end
         checkLocal("obj"),
         checkLocal("x"),
+        checkNoLocal("y"),
         stepOver(),
         checkLine(FILE, 31), // catch handler
         checkLocal("obj"),
         checkNoLocal("x"),
+        checkNoLocal("y"),
         stepOver(),
         run());
   }
@@ -153,7 +164,6 @@ public class SynchronizedBlockTest extends DebugTestBase {
   }
 
   @Test
-  @Ignore("b/65567013")
   public void testNestedThrowingBlock() throws Throwable {
     final String method = "nestedThrowingBlock";
     runDebugTest(CLASS,

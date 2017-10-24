@@ -23,13 +23,13 @@ import com.android.tools.r8.graph.JarApplicationReader;
 import com.android.tools.r8.ir.code.CatchHandlers;
 import com.android.tools.r8.ir.code.Cmp.Bias;
 import com.android.tools.r8.ir.code.ConstType;
-import com.android.tools.r8.ir.code.DebugPosition;
 import com.android.tools.r8.ir.code.If;
 import com.android.tools.r8.ir.code.Invoke;
 import com.android.tools.r8.ir.code.MemberType;
 import com.android.tools.r8.ir.code.Monitor;
 import com.android.tools.r8.ir.code.MoveType;
 import com.android.tools.r8.ir.code.NumericType;
+import com.android.tools.r8.ir.code.Position;
 import com.android.tools.r8.ir.conversion.IRBuilder.BlockInfo;
 import com.android.tools.r8.ir.conversion.JarState.Local;
 import com.android.tools.r8.ir.conversion.JarState.Slot;
@@ -43,11 +43,10 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import org.objectweb.asm.Handle;
@@ -134,7 +133,7 @@ public class JarSourceCode implements SourceCode {
   private static final String REFLECT_ARRAY_NEW_INSTANCE_NAME = "newInstance";
   private static final String REFLECT_ARRAY_NEW_INSTANCE_DESC =
       "(Ljava/lang/Class;[I)Ljava/lang/Object;";
-  private static final String METHODHANDLE_INVOKE_OR_INVOKEEXACT_DESC =
+  private static final String POLYMORPHIC_SIGNATURE_DESC =
       "([Ljava/lang/Object;)Ljava/lang/Object;";
 
   // Language types.
@@ -143,6 +142,7 @@ public class JarSourceCode implements SourceCode {
   static final Type INT_ARRAY_TYPE = Type.getObjectType(INT_ARRAY_DESC);
   static final Type THROWABLE_TYPE = Type.getObjectType("java/lang/Throwable");
   static final Type METHOD_HANDLE_TYPE = Type.getObjectType("java/lang/invoke/MethodHandle");
+  static final Type METHOD_TYPE_TYPE = Type.getObjectType("java/lang/invoke/MethodType");
 
   private static final int[] NO_TARGETS = {};
 
@@ -173,6 +173,15 @@ public class JarSourceCode implements SourceCode {
   // State to signal that the code currently being emitted is part of synchronization prelude/exits.
   private boolean generatingMethodSynchronization = false;
 
+  // Current position associated with the current instruction during building.
+  private Position currentPosition;
+
+  // Canonicalized positions to lower memory usage.
+  private Int2ReferenceMap<Position> canonicalPositions = new Int2ReferenceOpenHashMap<>();
+
+  // Cooked position to indicate positions in synthesized code (ie, for synchronization).
+  private Position syntheticPosition = null;
+
   public JarSourceCode(DexType clazz, MethodNode node, JarApplicationReader application) {
     assert node != null;
     assert node.desc != null;
@@ -180,32 +189,9 @@ public class JarSourceCode implements SourceCode {
     this.application = application;
     this.clazz = clazz;
     parameterTypes = Arrays.asList(Type.getArgumentTypes(node.desc));
-    state = new JarState(node.maxLocals, computeLocals(node.localVariables, application));
+    state = new JarState(node.maxLocals, node.localVariables, this, application);
     AbstractInsnNode first = node.instructions.getFirst();
     initialLabel = first instanceof LabelNode ? (LabelNode) first : null;
-  }
-
-  private static Map<LocalVariableNode, DebugLocalInfo> computeLocals(
-      List localNodes, JarApplicationReader application) {
-    Map<DebugLocalInfo, DebugLocalInfo> canonical = new HashMap<>(localNodes.size());
-    Map<LocalVariableNode, DebugLocalInfo> localVariables = new HashMap<>(localNodes.size());
-    for (Object o : localNodes) {
-      LocalVariableNode node = (LocalVariableNode) o;
-      localVariables.computeIfAbsent(node, n -> canonicalizeLocal(n, canonical, application));
-    }
-    return localVariables;
-  }
-
-  private static DebugLocalInfo canonicalizeLocal(
-      LocalVariableNode node,
-      Map<DebugLocalInfo, DebugLocalInfo> canonicalLocalVariables,
-      JarApplicationReader application) {
-    DebugLocalInfo info = new DebugLocalInfo(
-        application.getString(node.name),
-        application.getTypeFromDescriptor(node.desc),
-        node.signature == null ? null : application.getString(node.signature));
-    DebugLocalInfo canonical = canonicalLocalVariables.putIfAbsent(info, info);
-    return canonical != null ? canonical : info;
   }
 
   private boolean isStatic() {
@@ -300,8 +286,10 @@ public class JarSourceCode implements SourceCode {
     // Add debug information for all locals at the initial label.
     List<Local> locals = null;
     if (initialLabel != null) {
-      locals = state.openLocals(initialLabel);
+      locals = state.openLocals(getOffset(initialLabel));
     }
+
+    currentPosition = Position.none();
 
     // Build the actual argument instructions now that type and debug information is known
     // for arguments.
@@ -386,7 +374,7 @@ public class JarSourceCode implements SourceCode {
       entry = CFG.get(0);
     }
     worklist.add(new JarStateWorklistItem(entry, 0));
-    state.recordStateForTarget(0, this);
+    state.recordStateForTarget(0);
     for (JarStateWorklistItem item = worklist.poll(); item != null; item = worklist.poll()) {
       state.restoreState(item.instructionIndex);
       // Iterate each of the instructions in the block to compute the outgoing JarState.
@@ -396,14 +384,14 @@ public class JarSourceCode implements SourceCode {
         // that changed to the worklist.
         if (i == instructionCount() || (i != item.instructionIndex && CFG.containsKey(i))) {
           item.blockInfo.normalSuccessors.iterator().forEachRemaining(offset -> {
-            if (state.recordStateForTarget(offset, this)) {
+            if (state.recordStateForTarget(offset)) {
               if (offset >= 0) {
                 worklist.add(new JarStateWorklistItem(CFG.get(offset.intValue()), offset));
               }
             }
           });
           item.blockInfo.exceptionalSuccessors.iterator().forEachRemaining(offset -> {
-            if (state.recordStateForExceptionalTarget(offset, this)) {
+            if (state.recordStateForExceptionalTarget(offset)) {
               if (offset >= 0) {
                 worklist.add(new JarStateWorklistItem(CFG.get(offset.intValue()), offset));
               }
@@ -431,6 +419,7 @@ public class JarSourceCode implements SourceCode {
   private void buildExceptionalPostlude(IRBuilder builder) {
     assert isSynchronized();
     generatingMethodSynchronization = true;
+    currentPosition = getSyntheticPosition();
     buildMonitorExit(builder);
     builder.addThrow(getMoveExceptionRegister());
     generatingMethodSynchronization = false;
@@ -446,7 +435,7 @@ public class JarSourceCode implements SourceCode {
       int fallthroughInstructionIndex, IRBuilder builder) {
     AbstractInsnNode insn = node.instructions.get(fallthroughInstructionIndex);
     if (insn instanceof LabelNode) {
-      for (Local local : state.getLocalsToClose((LabelNode) insn)) {
+      for (Local local : state.getLocalsToClose(getOffset(insn))) {
         builder.addDebugLocalEnd(local.slot.register, local.info);
       }
     }
@@ -471,6 +460,12 @@ public class JarSourceCode implements SourceCode {
     if (Log.ENABLED) {
       preInstructionState = state.toString();
     }
+
+    // Don't include line changes when processing a label. Doing so will end up emitting local
+    // writes after the line has changed and thus causing locals to become visible too late.
+    currentPosition =
+        getDebugPositionAtOffset(
+            insn instanceof LabelNode ? instructionIndex - 1 : instructionIndex);
 
     build(insn, builder);
 
@@ -1705,12 +1700,13 @@ public class JarSourceCode implements SourceCode {
   }
 
   private void updateState(LabelNode insn) {
+    int offset = getOffset(insn);
     // Close scope of locals ending at this point.
-    List<Local> locals = state.getLocalsToClose(insn);
+    List<Local> locals = state.getLocalsToClose(offset);
     state.closeLocals(locals);
     // Open the scope of locals starting at this point.
     if (insn != initialLabel) {
-      state.openLocals(insn);
+      state.openLocals(offset);
     }
   }
 
@@ -1823,25 +1819,9 @@ public class JarSourceCode implements SourceCode {
     int blockOffset = builder.getCFG().headMap(offset).lastIntKey();
     BlockInfo blockInfo = builder.getCFG().get(blockOffset);
     // Read all locals that are not live on all successors to ensure liveness.
-    for (Local local : state.getLocals()) {
-      if (!liveAtAllSuccessors(blockInfo, local)) {
-        builder.addDebugLocalRead(local.slot.register, local.info);
-      }
+    for (Local local : state.localsNotLiveAtAllSuccessors(blockInfo.allSuccessors())) {
+      builder.addDebugLocalRead(local.slot.register, local.info);
     }
-  }
-
-  private boolean liveAtAllSuccessors(BlockInfo blockInfo, Local local) {
-    for (int successor : blockInfo.normalSuccessors) {
-      if (!state.localLiveAt(local, successor, this)) {
-        return false;
-      }
-    }
-    for (int successor : blockInfo.exceptionalSuccessors) {
-      if (!state.localLiveAt(local, successor, this)) {
-        return false;
-      }
-    }
-    return true;
   }
 
   private void processLocalVariablesAtExit(AbstractInsnNode insn, IRBuilder builder) {
@@ -2519,8 +2499,7 @@ public class JarSourceCode implements SourceCode {
           DexProto callSiteProto = null;
           DexMethod targetMethod = method;
           if (invokeType == Invoke.Type.POLYMORPHIC) {
-            targetMethod = application.getMethod(
-                insn.owner, insn.name, METHODHANDLE_INVOKE_OR_INVOKEEXACT_DESC);
+            targetMethod = application.getMethod(insn.owner, insn.name, POLYMORPHIC_SIGNATURE_DESC);
             callSiteProto = application.getProto(insn.desc);
           }
           builder.addInvoke(invokeType, targetMethod, callSiteProto, types, registers);
@@ -2634,7 +2613,7 @@ public class JarSourceCode implements SourceCode {
 
   private DexMethodHandle getMethodHandle(JarApplicationReader application, Handle handle) {
     MethodHandleType methodHandleType = getMethodHandleType(handle);
-    Descriptor<? extends DexItem, ? extends Descriptor> descriptor =
+    Descriptor<? extends DexItem, ? extends Descriptor<?,?>> descriptor =
         methodHandleType.isFieldType()
             ? application.getField(handle.getOwner(), handle.getName(), handle.getDesc())
             : application.getMethod(handle.getOwner(), handle.getName(), handle.getDesc());
@@ -2712,8 +2691,9 @@ public class JarSourceCode implements SourceCode {
   }
 
   private void build(LabelNode insn, IRBuilder builder) {
+    int offset = getOffset(insn);
     // Close locals starting at this point.
-    List<Local> locals = state.getLocalsToClose(insn);
+    List<Local> locals = state.getLocalsToClose(offset);
     for (Local local : locals) {
       builder.addDebugLocalEnd(local.slot.register, local.info);
     }
@@ -2721,7 +2701,7 @@ public class JarSourceCode implements SourceCode {
 
     // Open the scope of locals starting at this point.
     if (insn != initialLabel) {
-      for (Local local : state.openLocals(insn)) {
+      for (Local local : state.openLocals(offset)) {
         builder.addDebugLocalStart(local.slot.register, local.info);
       }
     }
@@ -2730,8 +2710,13 @@ public class JarSourceCode implements SourceCode {
   private void build(LdcInsnNode insn, IRBuilder builder) throws ApiLevelException {
     if (insn.cst instanceof Type) {
       Type type = (Type) insn.cst;
-      int dest = state.push(type);
-      builder.addConstClass(dest, application.getTypeFromDescriptor(type.getDescriptor()));
+      if (type.getSort() == Type.METHOD) {
+        int dest = state.push(METHOD_TYPE_TYPE);
+        builder.addConstMethodType(dest, application.getProto(type.getDescriptor()));
+      } else {
+        int dest = state.push(type);
+        builder.addConstClass(dest, application.getTypeFromDescriptor(type.getDescriptor()));
+      }
     } else if (insn.cst instanceof String) {
       int dest = state.push(STRING_TYPE);
       builder.addConstString(dest, application.getString((String) insn.cst));
@@ -2826,24 +2811,65 @@ public class JarSourceCode implements SourceCode {
   }
 
   private void build(LineNumberNode insn, IRBuilder builder) {
-    builder.addDebugPosition(insn.line, null);
+    currentPosition = getCanonicalPosition(insn.line);
+    builder.addDebugPosition(currentPosition);
   }
 
   @Override
-  public DebugPosition getDebugPositionAtOffset(int offset) {
+  public Position getDebugPositionAtOffset(int offset) {
+    if (offset == EXCEPTIONAL_SYNC_EXIT_OFFSET) {
+      return getSyntheticPosition();
+    }
     int index = instructionIndex(offset);
     if (index < 0 || instructionCount() <= index) {
-      return null;
+      return Position.none();
     }
     AbstractInsnNode insn = node.instructions.get(index);
     if (insn instanceof LabelNode) {
       insn = insn.getNext();
     }
-    if (insn instanceof LineNumberNode) {
-      LineNumberNode line = (LineNumberNode) insn;
-      return new DebugPosition(line.line, null);
+    while (insn != null && !(insn instanceof LineNumberNode)) {
+      insn = insn.getPrevious();
     }
-    return null;
+    if (insn != null) {
+      LineNumberNode line = (LineNumberNode) insn;
+      return getCanonicalPosition(line.line);
+    }
+    return Position.none();
+  }
+
+  @Override
+  public Position getCurrentPosition() {
+    return currentPosition;
+  }
+
+  private Position getCanonicalPosition(int line) {
+    return canonicalPositions.computeIfAbsent(line, l -> new Position(l, null));
+  }
+
+  // If we need to emit a synthetic position for exceptional monitor exits, we try to cook up a
+  // position that is not actually a valid program position, so as not to incorrectly position the
+  // user on an exit that is not the actual exit being taken. Our heuristic for this is that if the
+  // method has at least two positions we use the first position minus one as the synthetic exit.
+  // If the method only has one position it is safe to just use that position.
+  private Position getSyntheticPosition() {
+    if (syntheticPosition == null) {
+      int min = Integer.MAX_VALUE;
+      int max = Integer.MIN_VALUE;
+      for (Iterator it = node.instructions.iterator(); it.hasNext(); ) {
+        Object insn = it.next();
+        if (insn instanceof LineNumberNode) {
+          LineNumberNode lineNode = (LineNumberNode) insn;
+          min = Math.min(min, lineNode.line);
+          max = Math.max(max, lineNode.line);
+        }
+      }
+      syntheticPosition =
+          (min == Integer.MAX_VALUE)
+              ? Position.none()
+              : Position.synthetic(min < max ? min - 1 : min);
+    }
+    return syntheticPosition;
   }
 
   // Printing helpers.
@@ -2904,7 +2930,52 @@ public class JarSourceCode implements SourceCode {
   }
 
   private boolean isCallToPolymorphicSignatureMethod(MethodInsnNode method) {
-    return method.owner.equals("java/lang/invoke/MethodHandle")
-        && (method.name.equals("invoke") || method.name.equals("invokeExact"));
+    if (method.owner.equals("java/lang/invoke/MethodHandle")) {
+      switch (method.name) {
+        case "invoke":
+        case "invokeExact":
+          return true;
+        default :
+          return false;
+      }
+    } else if (method.owner.equals("java/lang/invoke/VarHandle")) {
+      switch (method.name) {
+        case "compareAndExchange":
+        case "compareAndExchangeAcquire":
+        case "compareAndExchangeRelease":
+        case "compareAndSet":
+        case "get":
+        case "getAcquire":
+        case "getAndAdd":
+        case "getAndAddAcquire":
+        case "getAndAddRelease":
+        case "getAndBitwiseAnd":
+        case "getAndBitwiseAndAcquire":
+        case "getAndBitwiseAndRelease":
+        case "getAndBitwiseOr":
+        case "getAndBitwiseOrAcquire":
+        case "getAndBitwiseOrRelease":
+        case "getAndBitwiseXor":
+        case "getAndBitwiseXorAcquire":
+        case "getAndBitwiseXorRelease":
+        case "getAndSet":
+        case "getAndSetAcquire":
+        case "getAndSetRelease":
+        case "getOpaque":
+        case "getVolatile":
+        case "set":
+        case "setOpaque":
+        case "setRelease":
+        case "setVolatile":
+        case "weakCompareAndSet":
+        case "weakCompareAndSetAcquire":
+        case "weakCompareAndSetPlain":
+        case "weakCompareAndSetRelease":
+          return true;
+        default :
+          return false;
+      }
+    }
+    return false;
   }
 }

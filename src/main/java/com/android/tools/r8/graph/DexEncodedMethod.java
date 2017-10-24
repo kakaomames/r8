@@ -137,7 +137,7 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
             return emitted - rhs.emitted;
           }
         }
-      };
+      }
 
       public void add(int original, int emitted) {
         list.add(new Mapping(original, emitted));
@@ -273,11 +273,14 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
   }
 
   public void setCode(
-      IRCode ir, RegisterAllocator registerAllocator, DexItemFactory dexItemFactory) {
-    final DexBuilder builder = new DexBuilder(ir, registerAllocator, dexItemFactory);
+      IRCode ir,
+      RegisterAllocator registerAllocator,
+      InternalOptions options) {
+    final DexBuilder builder = new DexBuilder(ir, registerAllocator, options);
     code = builder.build(method.getArity());
   }
 
+  @Override
   public String toString() {
     return "Encoded method " + method;
   }
@@ -684,18 +687,6 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
 
     public void setMethod(DexMethod method) {
       this.method = method;
-    }
-
-    public void setAccessFlags(DexAccessFlags accessFlags) {
-      this.accessFlags = accessFlags;
-    }
-
-    public void setAnnotations(DexAnnotationSet annotations) {
-      this.annotations = annotations;
-    }
-
-    public void setParameterAnnotations(DexAnnotationSetRefList parameterAnnotations) {
-      this.parameterAnnotations = parameterAnnotations;
     }
 
     public void setCode(Code code) {

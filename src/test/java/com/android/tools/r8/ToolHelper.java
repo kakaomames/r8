@@ -19,6 +19,8 @@ import com.android.tools.r8.shaking.ProguardConfigurationParser;
 import com.android.tools.r8.shaking.ProguardRuleParserException;
 import com.android.tools.r8.utils.AndroidApiLevel;
 import com.android.tools.r8.utils.AndroidApp;
+import com.android.tools.r8.utils.AndroidAppOutputSink;
+import com.android.tools.r8.utils.DefaultDiagnosticsHandler;
 import com.android.tools.r8.utils.InternalOptions;
 import com.android.tools.r8.utils.ListUtils;
 import com.android.tools.r8.utils.StringUtils;
@@ -63,10 +65,12 @@ public class ToolHelper {
   public static final String EXAMPLES_ANDROID_N_BUILD_DIR = BUILD_DIR + "test/examplesAndroidN/";
   public static final String EXAMPLES_ANDROID_O_BUILD_DIR = BUILD_DIR + "test/examplesAndroidO/";
   public static final String EXAMPLES_ANDROID_P_BUILD_DIR = BUILD_DIR + "test/examplesAndroidP/";
+  public static final String EXAMPLES_JAVA9_BUILD_DIR = BUILD_DIR + "test/examplesJava9/";
   public static final String SMALI_BUILD_DIR = BUILD_DIR + "test/smali/";
 
   public static final String LINE_SEPARATOR = StringUtils.LINE_SEPARATOR;
   public final static String PATH_SEPARATOR = File.pathSeparator;
+  public static final String DEFAULT_DEX_FILENAME = "classes.dex";
 
   private static final String ANDROID_JAR_PATTERN = "third_party/android_jar/lib-v%d/android.jar";
   private static final int DEFAULT_MIN_SDK = AndroidApiLevel.I.getLevel();
@@ -427,6 +431,10 @@ public class ToolHelper {
   }
 
   public static String getAndroidJar(int minSdkVersion) {
+    if (minSdkVersion == AndroidApiLevel.P.getLevel()) {
+      // TODO(mikaelpeltier) Android P does not yet have his android.jar use the O version
+      minSdkVersion = AndroidApiLevel.O.getLevel();
+    }
     return String.format(
         ANDROID_JAR_PATTERN,
         minSdkVersion == AndroidApiLevel.getDefault().getLevel() ? DEFAULT_MIN_SDK : minSdkVersion);
@@ -538,6 +546,10 @@ public class ToolHelper {
     return getPlatform().startsWith("Windows");
   }
 
+  public static boolean isJava9Runtime() {
+    return System.getProperty("java.specification.version").equals("9");
+  }
+
   public static boolean artSupported() {
     if (!isLinux() && !isMac() && !isWindows()) {
       System.err.println("Testing on your platform is not fully supported. " +
@@ -591,7 +603,8 @@ public class ToolHelper {
     if (configPaths.isEmpty()) {
       return ProguardConfiguration.defaultConfiguration(factory);
     }
-    ProguardConfigurationParser parser = new ProguardConfigurationParser(factory);
+    ProguardConfigurationParser parser =
+        new ProguardConfigurationParser(factory, new DefaultDiagnosticsHandler());
     for (Path configPath : configPaths) {
       parser.parse(configPath);
     }
@@ -606,35 +619,33 @@ public class ToolHelper {
     return R8Command.builder(app);
   }
 
-  public static AndroidApp runR8(AndroidApp app)
-      throws ExecutionException, IOException, ProguardRuleParserException, CompilationException {
+  public static AndroidApp runR8(AndroidApp app) throws IOException, CompilationException {
     return runR8(R8Command.builder(app).build());
   }
 
   public static AndroidApp runR8(AndroidApp app, Path output)
-      throws ExecutionException, IOException, ProguardRuleParserException, CompilationException {
+      throws IOException, CompilationException {
     assert output != null;
     return runR8(R8Command.builder(app).setOutputPath(output).build());
   }
 
   public static AndroidApp runR8(AndroidApp app, Consumer<InternalOptions> optionsConsumer)
-      throws ProguardRuleParserException, ExecutionException, IOException, CompilationException {
+      throws IOException, CompilationException {
     return runR8(R8Command.builder(app).build(), optionsConsumer);
   }
 
-  public static AndroidApp runR8(R8Command command)
-      throws ProguardRuleParserException, ExecutionException, IOException, CompilationException {
+  public static AndroidApp runR8(R8Command command) throws IOException, CompilationException {
     return runR8(command, null);
   }
 
   public static AndroidApp runR8(R8Command command, Consumer<InternalOptions> optionsConsumer)
-      throws ProguardRuleParserException, ExecutionException, IOException, CompilationException {
-    return runR8WithFullResult(command, optionsConsumer).androidApp;
+      throws IOException, CompilationException {
+    return runR8WithFullResult(command, optionsConsumer);
   }
 
-  public static CompilationResult runR8WithFullResult(
+  public static AndroidApp runR8WithFullResult(
       R8Command command, Consumer<InternalOptions> optionsConsumer)
-      throws ProguardRuleParserException, ExecutionException, IOException, CompilationException {
+      throws IOException, CompilationException {
     // TODO(zerny): Should we really be adding the android library in ToolHelper?
     AndroidApp app = command.getInputApp();
     if (app.getLibraryResourceProviders().isEmpty()) {
@@ -650,24 +661,26 @@ public class ToolHelper {
     if (optionsConsumer != null) {
       optionsConsumer.accept(options);
     }
-    CompilationResult result = R8.runForTesting(app, options);
-    R8.writeOutputs(command, options, result.androidApp);
-    return result;
+    AndroidAppOutputSink compatSink = new AndroidAppOutputSink(command.getOutputSink());
+    R8.runForTesting(app, compatSink, options);
+    return compatSink.build();
   }
 
   public static AndroidApp runR8(String fileName, String out)
-      throws IOException, ProguardRuleParserException, ExecutionException, CompilationException {
+      throws IOException, CompilationException {
     return runR8(Collections.singletonList(fileName), out);
   }
 
   public static AndroidApp runR8(Collection<String> fileNames, String out)
-      throws IOException, ProguardRuleParserException, ExecutionException, CompilationException {
-    return R8.run(
-        R8Command.builder()
-            .addProgramFiles(ListUtils.map(fileNames, Paths::get))
-            .setOutputPath(Paths.get(out))
-            .setIgnoreMissingClasses(true)
-            .build());
+      throws IOException, CompilationException {
+    R8Command command = R8Command.builder()
+        .addProgramFiles(ListUtils.map(fileNames, Paths::get))
+        .setOutputPath(Paths.get(out))
+        .setIgnoreMissingClasses(true)
+        .build();
+    AndroidAppOutputSink compatSink = new AndroidAppOutputSink(command.getOutputSink());
+    R8.runForTesting(command.getInputApp(), compatSink, command.getInternalOptions());
+    return compatSink.build();
   }
 
   public static DexApplication optimizeWithR8(
@@ -697,11 +710,9 @@ public class ToolHelper {
     if (optionsConsumer != null) {
       optionsConsumer.accept(options);
     }
-    AndroidApp result = D8.runForTesting(command.getInputApp(), options).androidApp;
-    if (command.getOutputPath() != null) {
-      result.write(command.getOutputPath(), command.getOutputMode());
-    }
-    return result;
+    AndroidAppOutputSink compatSink = new AndroidAppOutputSink(command.getOutputSink());
+    D8.runForTesting(command.getInputApp(), compatSink, options);
+    return compatSink.build();
   }
 
   public static AndroidApp runDexer(String fileName, String outDir, String... extraArgs)

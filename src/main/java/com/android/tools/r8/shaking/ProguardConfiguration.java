@@ -19,22 +19,22 @@ public class ProguardConfiguration {
 
     private final List<FilteredClassPath> injars = new ArrayList<>();
     private final List<FilteredClassPath> libraryjars = new ArrayList<>();
-    private PackageObfuscationMode packageObfuscationMode = PackageObfuscationMode.NONE;
-    private String packagePrefix = "";
-    private boolean allowAccessModification = false;
-    private boolean ignoreWarnings = false;
-    private boolean optimizing = true;
-    private boolean obfuscating = true;
-    private boolean shrinking = true;
-    private boolean printUsage = false;
+    private PackageObfuscationMode packageObfuscationMode;
+    private String packagePrefix;
+    private boolean allowAccessModification;
+    private boolean ignoreWarnings;
+    private boolean optimizing;
+    private boolean obfuscating;
+    private boolean shrinking;
+    private boolean printUsage;
     private Path printUsageFile;
     private boolean printMapping;
     private Path printMappingFile;
-    private Path applyMappingFile = null;
-    private boolean verbose = false;
-    private String renameSourceFileAttribute = null;
+    private Path applyMappingFile;
+    private boolean verbose;
+    private String renameSourceFileAttribute;
     private final List<String> keepAttributePatterns = new ArrayList<>();
-    private ProguardClassNameList dontWarnPatterns = ProguardClassNameList.emptyList();
+    private ProguardClassNameList dontWarnPatterns;
     protected final List<ProguardConfigurationRule> rules = new ArrayList<>();
     private final DexItemFactory dexItemFactory;
     private boolean printSeeds;
@@ -44,9 +44,40 @@ public class ProguardConfiguration {
     private Path packageObfuscationDictionary;
     private boolean useUniqueClassMemberNames;
     private boolean keepParameterNames;
+    private ProguardClassNameList adaptClassStrings = ProguardClassNameList.emptyList();
 
     private Builder(DexItemFactory dexItemFactory) {
       this.dexItemFactory = dexItemFactory;
+      resetProguardDefaults();
+    }
+
+    public void resetProguardDefaults() {
+      injars.clear();
+      libraryjars.clear();
+      packageObfuscationMode = PackageObfuscationMode.NONE;
+      packagePrefix = "";
+      allowAccessModification = false;
+      ignoreWarnings = false;
+      optimizing = true;
+      obfuscating = true;
+      shrinking = true;
+      printUsage = false;
+      printUsageFile = null;
+      printMapping = false;
+      printMappingFile = null;
+      applyMappingFile = null;
+      verbose = false;
+      renameSourceFileAttribute = null;
+      keepAttributePatterns.clear();
+      dontWarnPatterns = ProguardClassNameList.emptyList();
+      rules.clear();
+      printSeeds = false;
+      seedFile = null;
+      obfuscationDictionary = null;
+      classObfuscationDictionary = null;
+      packageObfuscationDictionary = null;
+      useUniqueClassMemberNames = false;
+      keepParameterNames = false;
     }
 
     public void addInjars(List<FilteredClassPath> injars) {
@@ -171,6 +202,10 @@ public class ProguardConfiguration {
       return keepParameterNames;
     }
 
+    public void setAdaptClassStrings(ProguardClassNameList adaptClassStrings) {
+      this.adaptClassStrings = adaptClassStrings;
+    }
+
     public ProguardConfiguration build() throws CompilationException {
       return new ProguardConfiguration(
           dexItemFactory,
@@ -199,7 +234,8 @@ public class ProguardConfiguration {
           DictionaryReader.readAllNames(classObfuscationDictionary),
           DictionaryReader.readAllNames(packageObfuscationDictionary),
           useUniqueClassMemberNames,
-          keepParameterNames);
+          keepParameterNames,
+          adaptClassStrings);
     }
   }
 
@@ -230,6 +266,7 @@ public class ProguardConfiguration {
   private final ImmutableList<String> packageObfuscationDictionary;
   private boolean useUniqueClassMemberNames;
   private boolean keepParameterNames;
+  private final ProguardClassNameList adaptClassStrings;
 
   private ProguardConfiguration(
       DexItemFactory factory,
@@ -258,7 +295,8 @@ public class ProguardConfiguration {
       ImmutableList<String> classObfuscationDictionary,
       ImmutableList<String> packageObfuscationDictionary,
       boolean useUniqueClassMemberNames,
-      boolean keepParameterNames) {
+      boolean keepParameterNames,
+      ProguardClassNameList adaptClassStrings) {
     this.dexItemFactory = factory;
     this.injars = ImmutableList.copyOf(injars);
     this.libraryjars = ImmutableList.copyOf(libraryjars);
@@ -286,6 +324,7 @@ public class ProguardConfiguration {
     this.packageObfuscationDictionary = packageObfuscationDictionary;
     this.useUniqueClassMemberNames = useUniqueClassMemberNames;
     this.keepParameterNames = keepParameterNames;
+    this.adaptClassStrings = adaptClassStrings;
   }
 
   /**
@@ -295,12 +334,17 @@ public class ProguardConfiguration {
     return new Builder(dexItemFactory);
   }
 
-  public DexItemFactory getDexItemFactory() {
-    return dexItemFactory;
+  public static Builder builderInitializedWithDefaults(DexItemFactory dexItemFactory) {
+    Builder builder = new Builder(dexItemFactory);
+    builder.setObfuscating(false);
+    builder.setShrinking(false);
+    builder.addKeepAttributePatterns(KeepAttributeOptions.KEEP_ALL);
+    builder.addRule(ProguardKeepRule.defaultKeepAllRule());
+    return builder;
   }
 
-  public boolean isDefaultConfiguration() {
-    return false;
+  public DexItemFactory getDexItemFactory() {
+    return dexItemFactory;
   }
 
   public ImmutableList<FilteredClassPath> getInjars() {
@@ -403,45 +447,17 @@ public class ProguardConfiguration {
     return keepParameterNames;
   }
 
-  public static ProguardConfiguration defaultConfiguration(DexItemFactory dexItemFactory) {
-    return new DefaultProguardConfiguration(dexItemFactory);
+  public ProguardClassNameList getAdaptClassStrings() {
+    return adaptClassStrings;
   }
 
-  public static class DefaultProguardConfiguration extends ProguardConfiguration {
-
-    public DefaultProguardConfiguration(DexItemFactory factory) {
-      super(factory,
-          ImmutableList.of()    /* injars */,
-          ImmutableList.of()    /* libraryjars */,
-          PackageObfuscationMode.NONE,
-          ""                    /* package prefix */,
-          false                 /* allowAccessModification */,
-          false                 /* ignoreWarnings */,
-          true                  /* optimizing */,
-          false                 /* obfuscating */,
-          false                 /* shrinking */,
-          false                 /* printUsage */,
-          null                  /* printUsageFile */,
-          false                 /* printMapping */,
-          null                  /* printMappingFile */,
-          null                  /* applyMapping */,
-          false                 /* verbose */,
-          null                  /* renameSourceFileAttribute */,
-          KeepAttributeOptions.KEEP_ALL,
-          ProguardClassNameList.emptyList(),
-          ImmutableList.of(ProguardKeepRule.defaultKeepAllRule()),
-          false                 /* printSeeds */,
-          null                  /* seedFile */,
-          ImmutableList.of()    /* obfuscationDictionary */,
-          ImmutableList.of()    /* classObfuscationDictionary */,
-          ImmutableList.of()    /* packageObfuscationDictionary */,
-          false                 /* useUniqueClassMemberNames*/,
-          false                 /* keepParameterNames */);
-    }
-
-    @Override
-    public boolean isDefaultConfiguration() {
-      return true;
+  public static ProguardConfiguration defaultConfiguration(DexItemFactory dexItemFactory) {
+    try {
+      return builderInitializedWithDefaults(dexItemFactory).build();
+    } catch(CompilationException e) {
+      // Building a builder initialized with defaults will not throw CompilationException because
+      // DictionaryReader is called with empty lists.
+      throw new RuntimeException();
     }
   }
 

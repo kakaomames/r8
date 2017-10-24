@@ -11,7 +11,6 @@ import com.android.tools.r8.dex.Marker;
 import com.android.tools.r8.dex.Marker.Tool;
 import com.android.tools.r8.errors.CompilationError;
 import com.android.tools.r8.errors.DexOverflowException;
-import com.android.tools.r8.graph.AppInfo;
 import com.android.tools.r8.graph.AppInfoWithSubtyping;
 import com.android.tools.r8.graph.ClassAndMemberPublicizer;
 import com.android.tools.r8.graph.DexApplication;
@@ -32,7 +31,6 @@ import com.android.tools.r8.shaking.DiscardedChecker;
 import com.android.tools.r8.shaking.Enqueuer;
 import com.android.tools.r8.shaking.MainDexListBuilder;
 import com.android.tools.r8.shaking.ProguardClassNameList;
-import com.android.tools.r8.shaking.ProguardRuleParserException;
 import com.android.tools.r8.shaking.ProguardTypeMatcher.MatchSpecificType;
 import com.android.tools.r8.shaking.ReasonPrinter;
 import com.android.tools.r8.shaking.RootSetBuilder;
@@ -42,26 +40,22 @@ import com.android.tools.r8.shaking.TreePruner;
 import com.android.tools.r8.shaking.protolite.ProtoLiteExtension;
 import com.android.tools.r8.utils.AndroidApiLevel;
 import com.android.tools.r8.utils.AndroidApp;
+import com.android.tools.r8.utils.AndroidAppOutputSink;
 import com.android.tools.r8.utils.CfgPrinter;
-import com.android.tools.r8.utils.FileUtils;
 import com.android.tools.r8.utils.InternalOptions;
 import com.android.tools.r8.utils.StringDiagnostic;
 import com.android.tools.r8.utils.ThreadUtils;
 import com.android.tools.r8.utils.Timing;
 import com.google.common.io.ByteStreams;
-import com.google.common.io.Closer;
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -88,10 +82,10 @@ public class R8 {
         .put("min-api", options.minApiLevel);
   }
 
-  public static AndroidApp writeApplication(
+  public static void writeApplication(
       ExecutorService executorService,
       DexApplication application,
-      AppInfo appInfo,
+      OutputSink outputSink,
       byte[] deadCode,
       NamingLens namingLens,
       byte[] proguardSeedsData,
@@ -99,9 +93,9 @@ public class R8 {
       throws ExecutionException, DexOverflowException {
     try {
       Marker marker = getMarker(options);
-      return new ApplicationWriter(
-          application, appInfo, options, marker, deadCode, namingLens, proguardSeedsData)
-          .write(executorService);
+      new ApplicationWriter(
+          application, options, marker, deadCode, namingLens, proguardSeedsData)
+          .write(outputSink, executorService);
     } catch (IOException e) {
       throw new RuntimeException("Cannot write dex application", e);
     }
@@ -132,8 +126,8 @@ public class R8 {
     timing.begin("Create IR");
     try {
       IRConverter converter = new IRConverter(
-          timing, application, appInfo, options, printer, graphLense);
-      application = converter.optimize(executorService);
+          timing, appInfo, options, printer, graphLense);
+      application = converter.optimize(application, executorService);
     } finally {
       timing.end();
     }
@@ -165,25 +159,27 @@ public class R8 {
     return result;
   }
 
-  static CompilationResult runForTesting(AndroidApp app, InternalOptions options)
+  static void runForTesting(AndroidApp app, OutputSink outputSink,
+      InternalOptions options)
       throws IOException, CompilationException {
     ExecutorService executor = ThreadUtils.getExecutorService(options);
     try {
-      return runForTesting(app, options, executor);
+      runForTesting(app, outputSink, options, executor);
     } finally {
       executor.shutdown();
     }
   }
 
-  private static CompilationResult runForTesting(
+  private static void runForTesting(
       AndroidApp app,
-      InternalOptions options,
+      OutputSink outputSink, InternalOptions options,
       ExecutorService executor)
       throws IOException, CompilationException {
-    return new R8(options).run(app, executor);
+    new R8(options).run(app, outputSink, executor);
   }
 
-  private CompilationResult run(AndroidApp inputApp, ExecutorService executorService)
+  private void run(AndroidApp inputApp, OutputSink outputSink,
+      ExecutorService executorService)
       throws IOException, CompilationException {
     if (options.quiet) {
       System.setOut(new PrintStream(ByteStreams.nullOutputStream()));
@@ -227,7 +223,7 @@ public class R8 {
         if (options.proguardConfiguration.isPrintSeeds()) {
           ByteArrayOutputStream bytes = new ByteArrayOutputStream();
           PrintStream out = new PrintStream(bytes);
-          RootSetBuilder.writeSeeds(appInfo.withLiveness().pinnedItems, out);
+          RootSetBuilder.writeSeeds(appInfo.withLiveness(), out);
           out.flush();
           proguardSeedsData = bytes.toByteArray();
         }
@@ -262,10 +258,12 @@ public class R8 {
               appInfo.withLiveness(), graphLense, timing);
           graphLense = classMerger.run();
           timing.end();
+
           appInfo = appInfo.withLiveness()
               .prunedCopyFrom(application, classMerger.getRemovedClasses());
         }
-        appInfo = appInfo.withLiveness().rewrittenWithLense(graphLense);
+        application = application.asDirect().rewrittenWithLense(graphLense);
+        appInfo = appInfo.withLiveness().rewrittenWithLense(application.asDirect(), graphLense);
         // Collect switch maps and ordinals maps.
         new SwitchMapCollector(appInfo.withLiveness(), options).run();
         new EnumOrdinalMapCollector(appInfo.withLiveness(), options).run();
@@ -336,26 +334,25 @@ public class R8 {
       if (options.hasMethodsFilter()) {
         System.out.println("Finished compilation with method filter: ");
         options.methodsFilter.forEach((m) -> System.out.println("  - " + m));
-        return null;
+        return;
       }
 
       // Generate the resulting application resources.
-      AndroidApp androidApp =
-          writeApplication(
-              executorService,
-              application,
-              appInfo,
-              application.deadCode,
-              namingLens,
-              proguardSeedsData,
-              options);
+      writeApplication(
+          executorService,
+          application,
+          outputSink,
+          application.deadCode,
+          namingLens,
+          proguardSeedsData,
+          options);
 
       options.printWarnings();
-      return new CompilationResult(androidApp, application, appInfo);
     } catch (ExecutionException e) {
       unwrapExecutionException(e);
       throw new AssertionError(e); // unwrapping method should have thrown
     } finally {
+      outputSink.close();
       // Dump timings.
       if (options.printTimes) {
         timing.report();
@@ -400,76 +397,28 @@ public class R8 {
    * API does not suffice please contact the R8 team.
    *
    * @param command R8 command.
-   * @return the compilation result.
    */
-  public static AndroidApp run(R8Command command) throws IOException, CompilationException {
+  public static void run(R8Command command) throws IOException, CompilationException {
     InternalOptions options = command.getInternalOptions();
     ExecutorService executorService = ThreadUtils.getExecutorService(options);
     try {
-      return run(command, executorService);
+      run(command, executorService);
     } finally {
       executorService.shutdown();
     }
   }
 
-  private static void writeProguardMapToPath(Path path, AndroidApp outputApp) throws IOException {
-    try (Closer closer = Closer.create()) {
-      OutputStream mapOut = FileUtils.openPathWithDefault(
-          closer,
-          path,
-          System.out,
-          StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-      outputApp.writeProguardMap(mapOut);
-    }
-  }
+  /**
+   * TODO(sgjesse): Get rid of this.
+   */
 
-  static void writeOutputs(R8Command command, InternalOptions options, AndroidApp outputApp)
-      throws IOException {
-    if (command.getOutputPath() != null) {
-      outputApp.write(command.getOutputPath(), options.outputMode);
-    }
-
-    if ((options.proguardConfiguration.isPrintMapping() || options.proguardMapOutput != null)
-        && !options.skipMinification) {
-      assert outputApp.hasProguardMap();
-      if (options.proguardConfiguration.isPrintMapping()) {
-        writeProguardMapToPath(options.proguardConfiguration.getPrintMappingFile(), outputApp);
-      }
-      if (options.proguardMapOutput != null) {
-        writeProguardMapToPath(options.proguardMapOutput, outputApp);
-      }
-    }
-    if (options.proguardConfiguration.isPrintSeeds()) {
-      assert outputApp.hasProguardSeeds();
-      try (Closer closer = Closer.create()) {
-        OutputStream seedsOut = FileUtils.openPathWithDefault(
-            closer,
-            options.proguardConfiguration.getSeedFile(),
-            System.out,
-            StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-        outputApp.writeProguardSeeds(closer, seedsOut);
-      }
-    }
-    if (outputApp.hasMainDexListOutput()) {
-      try (Closer closer = Closer.create()) {
-        OutputStream mainDexOut =
-            FileUtils.openPathWithDefault(
-                closer,
-                options.printMainDexListFile,
-                System.out,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-        outputApp.writeMainDexList(closer, mainDexOut);
-      }
-    }
-    if (options.proguardConfiguration.isPrintUsage() && outputApp.hasDeadCode()) {
-      try (Closer closer = Closer.create()) {
-        OutputStream deadCodeOut = FileUtils.openPathWithDefault(
-            closer,
-            options.proguardConfiguration.getPrintUsageFile(),
-            System.out,
-            StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-        outputApp.writeDeadCode(closer, deadCodeOut);
-      }
+  public static AndroidApp runInternal(R8Command command) throws IOException, CompilationException {
+    InternalOptions options = command.getInternalOptions();
+    ExecutorService executorService = ThreadUtils.getExecutorService(options);
+    try {
+      return runInternal(command, executorService);
+    } finally {
+      executorService.shutdown();
     }
   }
 
@@ -481,19 +430,25 @@ public class R8 {
    *
    * @param command R8 command.
    * @param executor executor service from which to get threads for multi-threaded processing.
-   * @return the compilation result.
    */
-  public static AndroidApp run(R8Command command, ExecutorService executor)
+  public static void run(R8Command command, ExecutorService executor)
       throws IOException, CompilationException {
     InternalOptions options = command.getInternalOptions();
-    AndroidApp outputApp =
-        runForTesting(command.getInputApp(), options, executor).androidApp;
-    writeOutputs(command, options, outputApp);
-    return outputApp;
+    runForTesting(command.getInputApp(), command.getOutputSink(), options, executor);
   }
 
-  private static void run(String[] args)
-      throws IOException, ProguardRuleParserException, CompilationException {
+  /**
+   * TODO(sgjesse): Get rid of this.
+   */
+  public static AndroidApp runInternal(R8Command command, ExecutorService executor)
+      throws IOException, CompilationException {
+    InternalOptions options = command.getInternalOptions();
+    AndroidAppOutputSink compatSink = new AndroidAppOutputSink(command.getOutputSink());
+    runForTesting(command.getInputApp(), compatSink, options, executor);
+    return compatSink.build();
+  }
+
+  private static void run(String[] args) throws IOException, CompilationException {
     R8Command.Builder builder = R8Command.parse(args);
     if (builder.getOutputPath() == null) {
       builder.setOutputPath(Paths.get("."));
@@ -504,7 +459,7 @@ public class R8 {
       return;
     }
     if (command.isPrintVersion()) {
-      System.out.println("R8 " + Version.LABEL);
+      Version.printToolVersion("R8");
       return;
     }
     run(command);
@@ -520,9 +475,6 @@ public class R8 {
       System.err.println("File already exists: " + e.getFile());
     } catch (IOException e) {
       System.err.println("Failed to read or write Android app: " + e.getMessage());
-      System.exit(1);
-    } catch (ProguardRuleParserException e) {
-      System.err.println("Failed parsing proguard keep rules: " + e.getMessage());
       System.exit(1);
     } catch (RuntimeException e) {
       System.err.println("Compilation failed with an internal error.");

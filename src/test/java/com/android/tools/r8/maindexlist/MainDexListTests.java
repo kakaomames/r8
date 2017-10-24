@@ -37,8 +37,8 @@ import com.android.tools.r8.graph.DexType;
 import com.android.tools.r8.graph.DexTypeList;
 import com.android.tools.r8.graph.DirectMappedDexApplication;
 import com.android.tools.r8.ir.code.CatchHandlers;
-import com.android.tools.r8.ir.code.DebugPosition;
 import com.android.tools.r8.ir.code.IRCode;
+import com.android.tools.r8.ir.code.Position;
 import com.android.tools.r8.ir.conversion.IRBuilder;
 import com.android.tools.r8.ir.conversion.SourceCode;
 import com.android.tools.r8.ir.regalloc.LinearScanRegisterAllocator;
@@ -49,6 +49,7 @@ import com.android.tools.r8.naming.NamingLens;
 import com.android.tools.r8.shaking.ProguardRuleParserException;
 import com.android.tools.r8.utils.AndroidApiLevel;
 import com.android.tools.r8.utils.AndroidApp;
+import com.android.tools.r8.utils.AndroidAppOutputSink;
 import com.android.tools.r8.utils.DescriptorUtils;
 import com.android.tools.r8.utils.DexInspector;
 import com.android.tools.r8.utils.DexInspector.FoundClassSubject;
@@ -317,7 +318,7 @@ public class MainDexListTests extends TestBase {
       byte[] ref = null;
       byte[] ref2 = null;
       for (Path testDir : testDirs.keySet()) {
-        Path primaryDexFile = testDir.resolve(FileUtils.DEFAULT_DEX_FILENAME);
+        Path primaryDexFile = testDir.resolve(ToolHelper.DEFAULT_DEX_FILENAME);
         Path secondaryDexFile = testDir.resolve("classes2.dex");
         assertTrue(Files.exists(primaryDexFile));
         boolean hasSecondaryDexFile = !allClasses && mode == CompilationMode.DEBUG;
@@ -593,12 +594,13 @@ public class MainDexListTests extends TestBase {
                 code);
         IRCode ir = code.buildIR(method, options);
         RegisterAllocator allocator = new LinearScanRegisterAllocator(ir, options);
-        method.setCode(ir, allocator, factory);
+        method.setCode(ir, allocator, options);
         directMethods[i] = method;
       }
       builder.addProgramClass(
           new DexProgramClass(
               type,
+              null,
               null,
               new DexAccessFlags(),
               factory.objectType,
@@ -611,15 +613,17 @@ public class MainDexListTests extends TestBase {
               DexEncodedMethod.EMPTY_ARRAY));
     }
     DirectMappedDexApplication application = builder.build().toDirect();
-    AppInfoWithSubtyping appInfo = new AppInfoWithSubtyping(application);
     ApplicationWriter writer = new ApplicationWriter(
-        application, appInfo, options, null, null, NamingLens.getIdentityLens(), null);
+        application, options, null, null, NamingLens.getIdentityLens(), null);
     ExecutorService executor = ThreadUtils.getExecutorService(options);
+    AndroidAppOutputSink compatSink = new AndroidAppOutputSink();
     try {
-      return writer.write(executor);
+      writer.write(compatSink, executor);
     } finally {
       executor.shutdown();
     }
+    compatSink.close();
+    return compatSink.build();
   }
 
   // Code stub to generate methods with "return-void" bodies.
@@ -705,8 +709,13 @@ public class MainDexListTests extends TestBase {
     }
 
     @Override
-    public DebugPosition getDebugPositionAtOffset(int offset) {
+    public Position getDebugPositionAtOffset(int offset) {
       throw new Unreachable();
+    }
+
+    @Override
+    public Position getCurrentPosition() {
+      return Position.none();
     }
 
     @Override

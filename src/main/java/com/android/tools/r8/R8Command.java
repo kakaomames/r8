@@ -43,8 +43,8 @@ public class R8Command extends BaseCompilerCommand {
       super(CompilationMode.RELEASE);
     }
 
-    protected Builder(boolean forceProguardCompatibility) {
-      super(CompilationMode.RELEASE);
+    protected Builder(boolean ignoreDexInArchive, boolean forceProguardCompatibility) {
+      super(CompilationMode.RELEASE, ignoreDexInArchive);
       this.forceProguardCompatibility = forceProguardCompatibility;
     }
 
@@ -66,7 +66,7 @@ public class R8Command extends BaseCompilerCommand {
     }
 
     /**
-     * Enable/disable discareded checker.
+     * Enable/disable discarded checker.
      */
     public Builder setDiscardedChecker(boolean useDiscardedChecker) {
       discardedChecker = Optional.of(useDiscardedChecker);
@@ -105,7 +105,7 @@ public class R8Command extends BaseCompilerCommand {
      * Add proguard configuration for automatic main dex list calculation.
      */
     public Builder addMainDexRules(List<String> lines) {
-      mainDexRules.add(new ProguardConfigurationSourceStrings(lines));
+      mainDexRules.add(new ProguardConfigurationSourceStrings(Paths.get("."), lines));
       return self();
     }
 
@@ -138,7 +138,7 @@ public class R8Command extends BaseCompilerCommand {
      * Add proguard configuration.
      */
     public Builder addProguardConfiguration(List<String> lines) {
-      proguardConfigs.add(new ProguardConfigurationSourceStrings(lines));
+      proguardConfigs.add(new ProguardConfigurationSourceStrings(Paths.get("."), lines));
       return self();
     }
 
@@ -174,11 +174,12 @@ public class R8Command extends BaseCompilerCommand {
       return self();
     }
 
-    Builder setProguardMapOutput(Path path) {
+    public Builder setProguardMapOutput(Path path) {
       this.proguardMapOutput = path;
       return self();
     }
 
+    @Override
     protected void validate() throws CompilationException {
       super.validate();
       if (mainDexListOutput != null && mainDexRules.isEmpty() && !getAppBuilder()
@@ -201,7 +202,8 @@ public class R8Command extends BaseCompilerCommand {
       if (this.mainDexRules.isEmpty()) {
         mainDexKeepRules = ImmutableList.of();
       } else {
-        ProguardConfigurationParser parser = new ProguardConfigurationParser(factory);
+        ProguardConfigurationParser parser =
+            new ProguardConfigurationParser(factory, getDiagnosticsHandler());
         try {
           parser.parse(mainDexRules);
           mainDexKeepRules = parser.getConfig().getRules();
@@ -209,24 +211,27 @@ public class R8Command extends BaseCompilerCommand {
           throw new CompilationException(e.getMessage(), e.getCause());
         }
       }
-      ProguardConfiguration configuration;
+
+      ProguardConfiguration.Builder configurationBuilder;
       if (proguardConfigs.isEmpty()) {
-        configuration = ProguardConfiguration.defaultConfiguration(factory);
+        configurationBuilder = ProguardConfiguration.builderInitializedWithDefaults(factory);
       } else {
-        ProguardConfigurationParser parser = new ProguardConfigurationParser(factory);
+        ProguardConfigurationParser parser =
+            new ProguardConfigurationParser(factory, getDiagnosticsHandler());
         try {
           parser.parse(proguardConfigs);
         } catch (ProguardRuleParserException e) {
           throw new CompilationException(e.getMessage(), e.getCause());
         }
-        ProguardConfiguration.Builder configurationBuilder = parser.getConfigurationBuilder();
-        if (proguardConfigurationConsumer != null) {
-          proguardConfigurationConsumer.accept(configurationBuilder);
-        }
-        configuration = configurationBuilder.build();
-        getAppBuilder().addProgramFiles(configuration.getInjars());
-        getAppBuilder().addLibraryFiles(configuration.getLibraryjars());
+        configurationBuilder = parser.getConfigurationBuilder();
       }
+
+      if (proguardConfigurationConsumer != null) {
+        proguardConfigurationConsumer.accept(configurationBuilder);
+      }
+      ProguardConfiguration configuration = configurationBuilder.build();
+      getAppBuilder().addProgramFiles(configuration.getInjars());
+      getAppBuilder().addLibraryFiles(configuration.getLibraryjars());
 
       // TODO(b/64802420): setProguardMapFile if configuration.hasApplyMappingFile
 

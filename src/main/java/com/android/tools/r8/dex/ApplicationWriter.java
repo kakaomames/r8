@@ -4,8 +4,8 @@
 package com.android.tools.r8.dex;
 
 import com.android.tools.r8.ApiLevelException;
+import com.android.tools.r8.OutputSink;
 import com.android.tools.r8.errors.DexOverflowException;
-import com.android.tools.r8.graph.AppInfo;
 import com.android.tools.r8.graph.DexAnnotation;
 import com.android.tools.r8.graph.DexAnnotationDirectory;
 import com.android.tools.r8.graph.DexAnnotationSet;
@@ -22,7 +22,6 @@ import com.android.tools.r8.graph.DexValue;
 import com.android.tools.r8.graph.ObjectToOffsetMapping;
 import com.android.tools.r8.naming.MinifiedNameMapPrinter;
 import com.android.tools.r8.naming.NamingLens;
-import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.DescriptorUtils;
 import com.android.tools.r8.utils.InternalOptions;
 import com.android.tools.r8.utils.OutputMode;
@@ -32,6 +31,8 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +43,6 @@ import java.util.concurrent.Future;
 public class ApplicationWriter {
 
   public final DexApplication application;
-  public final AppInfo appInfo;
   public final byte[] deadCode;
   public final NamingLens namingLens;
   public final byte[] proguardSeedsData;
@@ -108,7 +108,6 @@ public class ApplicationWriter {
 
   public ApplicationWriter(
       DexApplication application,
-      AppInfo appInfo,
       InternalOptions options,
       Marker marker,
       byte[] deadCode,
@@ -116,7 +115,6 @@ public class ApplicationWriter {
       byte[] proguardSeedsData) {
     assert application != null;
     this.application = application;
-    this.appInfo = appInfo;
     assert options != null;
     this.options = options;
     this.markerString = (marker == null)
@@ -127,7 +125,24 @@ public class ApplicationWriter {
     this.proguardSeedsData = proguardSeedsData;
   }
 
-  public AndroidApp write(ExecutorService executorService)
+  private Iterable<VirtualFile> distribute()
+      throws ExecutionException, IOException, DexOverflowException {
+    // Distribute classes into dex files.
+    VirtualFile.Distributor distributor;
+    if (options.outputMode == OutputMode.FilePerInputClass) {
+      distributor = new VirtualFile.FilePerInputClassDistributor(this);
+    } else if (!options.canUseMultidex()
+        && options.mainDexKeepRules.isEmpty()
+        && application.mainDexList.isEmpty()) {
+      distributor = new VirtualFile.MonoDexDistributor(this, options);
+    } else {
+      distributor = new VirtualFile.FillFilesDistributor(this, options);
+    }
+
+    return distributor.run();
+  }
+
+  public void write(OutputSink outputSink, ExecutorService executorService)
       throws IOException, ExecutionException, DexOverflowException {
     application.timing.begin("DexApplication.write");
     try {
@@ -137,27 +152,12 @@ public class ApplicationWriter {
       SortAnnotations sortAnnotations = new SortAnnotations();
       application.classes().forEach((clazz) -> clazz.addDependencies(sortAnnotations));
 
-      // Distribute classes into dex files.
-      VirtualFile.Distributor distributor = null;
-      if (options.outputMode == OutputMode.FilePerInputClass) {
-        distributor = new VirtualFile.FilePerInputClassDistributor(this);
-      } else if (!options.canUseMultidex()
-          && options.mainDexKeepRules.isEmpty()
-          && application.mainDexList.isEmpty()) {
-        distributor = new VirtualFile.MonoDexDistributor(this, options);
-      } else {
-        distributor = new VirtualFile.FillFilesDistributor(this, options);
-      }
-      Map<Integer, VirtualFile> newFiles = distributor.run();
-
       // Collect the indexed items sets for all files and perform JumboString processing.
       // This is required to ensure that shared code blocks have a single and consistent code
       // item that is valid for all dex files.
       // Use a linked hash map as the order matters when addDexProgramData is called below.
       Map<VirtualFile, Future<ObjectToOffsetMapping>> offsetMappingFutures = new LinkedHashMap<>();
-      for (int i = 0; i < newFiles.size(); i++) {
-        VirtualFile newFile = newFiles.get(i);
-        assert newFile.getId() == i;
+      for (VirtualFile newFile : distribute()) {
         assert !newFile.isEmpty();
         if (!newFile.isEmpty()) {
           offsetMappingFutures
@@ -170,51 +170,59 @@ public class ApplicationWriter {
       }
 
       // Wait for all spawned futures to terminate to ensure jumbo string writing is complete.
-      // TODO(66327890): Implement a test for this.
       ThreadUtils.awaitFutures(offsetMappingFutures.values());
 
       // Generate the dex file contents.
-      LinkedHashMap<VirtualFile, Future<byte[]>> dexDataFutures = new LinkedHashMap<>();
-      for (VirtualFile newFile : offsetMappingFutures.keySet()) {
-        assert !newFile.isEmpty();
-        dexDataFutures.put(newFile,
-            executorService.submit(() -> writeDexFile(offsetMappingFutures.get(newFile).get())));
-      }
-
-      // Wait for all the spawned futures to terminate.
-      AndroidApp.Builder builder = AndroidApp.builder();
+      List<Future<Boolean>> dexDataFutures = new ArrayList<>();
       try {
-        for (Map.Entry<VirtualFile, Future<byte[]>> entry : dexDataFutures.entrySet()) {
-          VirtualFile virtualFile = entry.getKey();
-          if (virtualFile.getPrimaryClassDescriptor() != null) {
-            builder.addDexProgramData(
-                entry.getValue().get(),
-                virtualFile.getClassDescriptors(),
-                virtualFile.getPrimaryClassDescriptor());
-          } else {
-            builder.addDexProgramData(entry.getValue().get(), virtualFile.getClassDescriptors());
-          }
+        for (VirtualFile virtualFile : offsetMappingFutures.keySet()) {
+          assert !virtualFile.isEmpty();
+          final ObjectToOffsetMapping mapping = offsetMappingFutures.get(virtualFile).get();
+          dexDataFutures.add(executorService.submit(() -> {
+            byte[] result = writeDexFile(mapping);
+            if (virtualFile.getPrimaryClassDescriptor() != null) {
+              outputSink.writeDexFile(
+                  result,
+                  virtualFile.getClassDescriptors(),
+                  virtualFile.getPrimaryClassDescriptor());
+            } else {
+              outputSink
+                  .writeDexFile(result, virtualFile.getClassDescriptors(), virtualFile.getId());
+            }
+            return true;
+          }));
         }
       } catch (InterruptedException e) {
         throw new RuntimeException("Interrupted while waiting for future.", e);
       }
-      if (deadCode != null) {
-        builder.setDeadCode(deadCode);
+
+      // Clear out the map, as it is no longer needed.
+      offsetMappingFutures.clear();
+      // Wait for all files to be processed before moving on.
+      ThreadUtils.awaitFutures(dexDataFutures);
+
+      if (options.proguardConfiguration.isPrintUsage()) {
+        if (deadCode != null) {
+          outputSink.writePrintUsedInformation(deadCode);
+        }
       }
       // Write the proguard map file after writing the dex files, as the map writer traverses
       // the DexProgramClass structures, which are destructively updated during dex file writing.
-      byte[] proguardMapResult = writeProguardMapFile();
-      if (proguardMapResult != null) {
-        builder.setProguardMapData(proguardMapResult);
+      if (options.proguardMapOutput != null || options.proguardConfiguration.isPrintMapping()) {
+        byte[] proguardMapResult = writeProguardMapFile();
+        if (proguardMapResult != null) {
+          outputSink.writeProguardMapFile(proguardMapResult);
+        }
       }
-      if (proguardSeedsData != null) {
-        builder.setProguardSeedsData(proguardSeedsData);
+      if (options.proguardConfiguration.isPrintSeeds()) {
+        if (proguardSeedsData != null) {
+          outputSink.writeProguardSeedsFile(proguardSeedsData);
+        }
       }
       byte[] mainDexList = writeMainDexList();
       if (mainDexList != null) {
-        builder.setMainDexListOutputData(mainDexList);
+        outputSink.writeMainDexListFile(mainDexList);
       }
-      return builder.build();
     } finally {
       application.timing.end();
     }
@@ -229,7 +237,7 @@ public class ApplicationWriter {
    * be used.
    */
   private static void rewriteCodeWithJumboStrings(ObjectToOffsetMapping mapping,
-      List<DexProgramClass> classes, DexApplication application) {
+      Collection<DexProgramClass> classes, DexApplication application) {
     // If there are no strings with jumbo indices at all this is a no-op.
     if (!mapping.hasJumboStrings()) {
       return;
@@ -247,7 +255,7 @@ public class ApplicationWriter {
 
   private byte[] writeDexFile(ObjectToOffsetMapping mapping)
       throws ApiLevelException {
-    FileWriter fileWriter = new FileWriter(mapping, application, appInfo, options, namingLens);
+    FileWriter fileWriter = new FileWriter(mapping, application, options, namingLens);
     // Collect the non-fixed sections.
     fileWriter.collect();
     // Generate and write the bytes.

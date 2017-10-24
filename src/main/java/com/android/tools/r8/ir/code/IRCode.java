@@ -31,13 +31,58 @@ public class IRCode {
   private boolean numbered = false;
   private int nextInstructionNumber = 0;
 
+  // Initial value indicating if the code does have actual positions on all throwing instructions.
+  // If this is the case, which holds for javac code, then we want to ensure that it remains so.
+  private boolean allThrowingInstructionsHavePositions;
+
+  public final boolean hasDebugPositions;
+
   public IRCode(
       DexEncodedMethod method,
       LinkedList<BasicBlock> blocks,
-      ValueNumberGenerator valueNumberGenerator) {
+      ValueNumberGenerator valueNumberGenerator,
+      boolean hasDebugPositions) {
     this.method = method;
     this.blocks = blocks;
     this.valueNumberGenerator = valueNumberGenerator;
+    this.hasDebugPositions = hasDebugPositions;
+    allThrowingInstructionsHavePositions = computeAllThrowingInstructionsHavePositions();
+  }
+
+  public void splitCriticalEdges() {
+    List<BasicBlock> newBlocks = new ArrayList<>();
+    int nextBlockNumber = getHighestBlockNumber() + 1;
+    for (BasicBlock block : blocks) {
+      // We are using a spilling register allocator that might need to insert moves at
+      // all critical edges, so we always split them all.
+      List<BasicBlock> predecessors = block.getPredecessors();
+      if (predecessors.size() <= 1) {
+        continue;
+      }
+      // If any of the edges to the block are critical, we need to insert new blocks on each
+      // containing the move-exception instruction which must remain the first instruction.
+      if (block.entry() instanceof MoveException) {
+        nextBlockNumber = block.splitCriticalExceptionEdges(
+            nextBlockNumber, valueNumberGenerator, newBlocks::add);
+        continue;
+      }
+      for (int predIndex = 0; predIndex < predecessors.size(); predIndex++) {
+        BasicBlock pred = predecessors.get(predIndex);
+        if (!pred.hasOneNormalExit()) {
+          // Critical edge: split it and inject a new block into which the
+          // phi moves can be inserted. The new block is created with the
+          // correct predecessor and successor structure. It is inserted
+          // at the end of the list of blocks disregarding branching
+          // structure.
+          BasicBlock newBlock = BasicBlock.createGotoBlock(block, nextBlockNumber++);
+          newBlocks.add(newBlock);
+          pred.replaceSuccessor(block, newBlock);
+          newBlock.getPredecessors().add(pred);
+          predecessors.set(predIndex, newBlock);
+        }
+      }
+    }
+    blocks.addAll(newBlocks);
   }
 
   /**
@@ -158,7 +203,10 @@ public class IRCode {
   }
 
   public boolean isConsistentSSA() {
-    assert isConsistentGraph() && consistentDefUseChains() && validThrowingInstructions();
+    assert isConsistentGraph();
+    assert consistentDefUseChains();
+    assert validThrowingInstructions();
+    assert noCriticalEdges();
     return true;
   }
 
@@ -167,6 +215,27 @@ public class IRCode {
     assert consistentPredecessorSuccessors();
     assert consistentCatchHandlers();
     assert consistentBlockInstructions();
+    assert !allThrowingInstructionsHavePositions || computeAllThrowingInstructionsHavePositions();
+    return true;
+  }
+
+  private boolean noCriticalEdges() {
+    for (BasicBlock block : blocks) {
+      List<BasicBlock> predecessors = block.getPredecessors();
+      if (predecessors.size() <= 1) {
+        continue;
+      }
+      if (block.entry() instanceof MoveException) {
+        assert false;
+        return false;
+      }
+      for (int predIndex = 0; predIndex < predecessors.size(); predIndex++) {
+        if (!predecessors.get(predIndex).hasOneNormalExit()) {
+          assert false;
+          return false;
+        }
+      }
+    }
     return true;
   }
 
@@ -308,6 +377,7 @@ public class IRCode {
   private boolean consistentBlockInstructions() {
     for (BasicBlock block : blocks) {
       for (Instruction instruction : block.getInstructions()) {
+        assert instruction.getPosition() != null;
         assert instruction.getBlock() == block;
       }
     }
@@ -430,5 +500,24 @@ public class IRCode {
   public Instruction createConstNull(Instruction from) {
     Value newValue = createValue(from.outType());
     return new ConstNumber(ConstType.fromMoveType(from.outType()), newValue, 0);
+  }
+
+  public boolean doAllThrowingInstructionsHavePositions() {
+    return allThrowingInstructionsHavePositions;
+  }
+
+  public void setAllThrowingInstructionsHavePositions(boolean value) {
+    this.allThrowingInstructionsHavePositions = value;
+  }
+
+  private boolean computeAllThrowingInstructionsHavePositions() {
+    InstructionIterator it = instructionIterator();
+    while (it.hasNext()) {
+      Instruction instruction = it.next();
+      if (instruction.instructionTypeCanThrow() && instruction.getPosition().isNone()) {
+        return false;
+      }
+    }
+    return true;
   }
 }
