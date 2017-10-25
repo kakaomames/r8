@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "b6f2e54e_7088841e",
+        "filename": "/COMMIT_MSG",
+        "patchSetId": 1
+      },
+      "lineNbr": 12,
+      "author": {
+        "id": 1080224
+      },
+      "writtenOn": "2017-10-25T20:35:59Z",
+      "side": 1,
+      "message": "nit: The default target is fine but \"m checkbuild\" has more target with not that much build time added.",
+      "range": {
+        "startLine": 12,
+        "startChar": 6,
+        "endLine": 12,
+        "endChar": 10
+      },
+      "revId": "6a6117560d9f9bf6c0c82c1205f539d22adf7f8d",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
+    }
+  ]
+}
