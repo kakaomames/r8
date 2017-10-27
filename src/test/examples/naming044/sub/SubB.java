@@ -3,7 +3,9 @@
 // BSD-style license that can be found in the LICENSE file.
 package naming044.sub;
 
-public class SubB {
+import naming044.B;
+
+public class SubB extends B {
   public static int n() {
     return SubA.f;
   }
