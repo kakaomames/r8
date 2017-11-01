@@ -4,6 +4,7 @@
 
 package com.android.tools.r8.ir.regalloc;
 
+import com.android.tools.r8.code.MoveType;
 import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.graph.DebugLocalInfo;
 import com.android.tools.r8.ir.code.Add;
@@ -16,12 +17,12 @@ import com.android.tools.r8.ir.code.Instruction;
 import com.android.tools.r8.ir.code.InstructionListIterator;
 import com.android.tools.r8.ir.code.Invoke;
 import com.android.tools.r8.ir.code.Move;
-import com.android.tools.r8.ir.code.MoveType;
 import com.android.tools.r8.ir.code.NumericType;
 import com.android.tools.r8.ir.code.Or;
 import com.android.tools.r8.ir.code.Phi;
 import com.android.tools.r8.ir.code.Sub;
 import com.android.tools.r8.ir.code.Value;
+import com.android.tools.r8.ir.code.ValueType;
 import com.android.tools.r8.ir.code.Xor;
 import com.android.tools.r8.ir.regalloc.RegisterPositions.Type;
 import com.android.tools.r8.logging.Log;
@@ -33,7 +34,6 @@ import com.google.common.collect.Multiset;
 import com.google.common.collect.Multisets;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceMap;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceMap.Entry;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceMaps;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArraySet;
 import it.unimi.dsi.fastutil.ints.IntIterator;
@@ -136,9 +136,9 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
   // List of active intervals.
   private List<LiveIntervals> active = new LinkedList<>();
   // List of intervals where the current instruction falls into one of their live range holes.
-  private List<LiveIntervals> inactive = new LinkedList<>();
+  protected List<LiveIntervals> inactive = new LinkedList<>();
   // List of intervals that no register has been allocated to sorted by first live range.
-  private PriorityQueue<LiveIntervals> unhandled = new PriorityQueue<>();
+  protected PriorityQueue<LiveIntervals> unhandled = new PriorityQueue<>();
 
   // The first register used for parallel moves. After register allocation the parallel move
   // temporary registers are [firstParallelMoveTemporary, maxRegisterNumber].
@@ -327,7 +327,6 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
       } else {
         block.setLocalsAtEntry(new Int2ReferenceOpenHashMap<>(currentLocals));
       }
-      int spillCount = 0;
       while (instructionIterator.hasNext()) {
         Instruction instruction = instructionIterator.next();
         if (instruction.isDebugLocalRead()) {
@@ -336,14 +335,10 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
           instruction.clearDebugValues();
           instructionIterator.remove();
         }
-        int index = instruction.getNumber();
-        if (index == -1) {
-          spillCount++;
+        if (isSpillInstruction(instruction)) {
           continue;
         }
-        // If there is more than one spill instruction we may need to end clobbered locals.
-        Int2ReferenceMap<DebugLocalInfo> preSpillLocals =
-            spillCount > 1 ? new Int2ReferenceOpenHashMap<>(currentLocals) : null;
+        int index = instruction.getNumber();
         ListIterator<LocalRange> it = openRanges.listIterator(0);
         Int2ReferenceMap<DebugLocalInfo> ending = new Int2ReferenceOpenHashMap<>();
         Int2ReferenceMap<DebugLocalInfo> starting = new Int2ReferenceOpenHashMap<>();
@@ -369,18 +364,6 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
           }
           nextStartingRange = rangeIterator.hasNext() ? rangeIterator.next() : null;
         }
-        if (preSpillLocals != null) {
-          for (int i = 0; i <= spillCount; i++) {
-            instructionIterator.previous();
-          }
-          Int2ReferenceMap<DebugLocalInfo> clobbered =
-              endClobberedLocals(instructionIterator, preSpillLocals, currentLocals);
-          for (Entry<DebugLocalInfo> entry : clobbered.int2ReferenceEntrySet()) {
-            assert ending.get(entry.getIntKey()) == entry.getValue();
-            ending.remove(entry.getIntKey());
-          }
-        }
-        spillCount = 0;
         if (localsChanged && instruction.getBlock().exit() != instruction) {
           DebugLocalsChange change = createLocalsChange(ending, starting);
           if (change != null) {
@@ -407,14 +390,13 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
     Instruction entry = instructionIterator.next();
     assert block.entry() == entry;
     assert block.entry().isMoveException();
-    // Moves may have clobber current locals so they must be closed.
-    Int2ReferenceMap<DebugLocalInfo> clobbered =
-        endClobberedLocals(instructionIterator, initialLocals, finalLocals);
-    for (Entry<DebugLocalInfo> ended : clobbered.int2ReferenceEntrySet()) {
-      assert initialLocals.get(ended.getIntKey()) == ended.getValue();
-      initialLocals.remove(ended.getIntKey());
+    // Skip past spill instructions.
+    while (instructionIterator.hasNext()) {
+      if (!isSpillInstruction(instructionIterator.next())) {
+        instructionIterator.previous();
+        break;
+      }
     }
-    instructionIterator.previous();
     // Compute the final change in locals and insert it after the last move.
     Int2ReferenceMap<DebugLocalInfo> ending = new Int2ReferenceOpenHashMap<>();
     Int2ReferenceMap<DebugLocalInfo> starting = new Int2ReferenceOpenHashMap<>();
@@ -432,57 +414,6 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
     if (change != null) {
       instructionIterator.add(change);
     }
-  }
-
-  private Int2ReferenceMap<DebugLocalInfo> endClobberedLocals(
-      ListIterator<Instruction> instructionIterator,
-      Int2ReferenceMap<DebugLocalInfo> initialLocals,
-      Int2ReferenceMap<DebugLocalInfo> finalLocals) {
-    if (!options.singleStepDebug) {
-      while (instructionIterator.hasNext()) {
-        if (instructionIterator.next().getNumber() != -1) {
-          break;
-        }
-      }
-      return Int2ReferenceMaps.emptyMap();
-    }
-    // TODO(zerny): Investigate supporting accurate single stepping through spill instructions.
-    // The current code should preferably be updated to account for moving locals and not just
-    // end their scope.
-    int spillCount;
-    int firstClobberedMove = -1;
-    Int2ReferenceMap<DebugLocalInfo> clobberedLocals = Int2ReferenceMaps.emptyMap();
-    for (spillCount = 0; instructionIterator.hasNext(); spillCount++) {
-      Instruction next = instructionIterator.next();
-      if (next.getNumber() != -1) {
-        break;
-      }
-      if (next.isMove()) {
-        Move move = next.asMove();
-        int dst = getRegisterForValue(move.dest(), move.getNumber());
-        DebugLocalInfo initialLocal = initialLocals.get(dst);
-        if (initialLocal != null && initialLocal != finalLocals.get(dst)) {
-          if (firstClobberedMove == -1) {
-            firstClobberedMove = spillCount;
-            clobberedLocals = new Int2ReferenceOpenHashMap<>();
-          }
-          clobberedLocals.put(dst, initialLocal);
-        }
-      }
-    }
-    // Add an initial local change for all clobbered locals after the first clobbered local.
-    if (firstClobberedMove != -1) {
-      int tail = spillCount - firstClobberedMove;
-      for (int i = 0; i < tail; i++) {
-        instructionIterator.previous();
-      }
-      instructionIterator.add(new DebugLocalsChange(
-          clobberedLocals, Int2ReferenceMaps.emptyMap()));
-      for (int i = 0; i < tail; i++) {
-        instructionIterator.next();
-      }
-    }
-    return clobberedLocals;
   }
 
   private DebugLocalsChange createLocalsChange(
@@ -663,17 +594,25 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
       InstructionListIterator it = block.listIterator();
       while (it.hasNext()) {
         Instruction instruction = it.next();
-        Value outValue = instruction.outValue();
-        if (outValue != null && outValue.isFixedRegisterValue()) {
-          // Only move and const number instructions are inserted for spill and phi moves. The
-          // const number instructions are for values that can be rematerialized instead of
-          // spilled.
-          assert instruction.isMove() || instruction.isConstNumber();
-          assert !instruction.isDebugInstruction();
+        if (isSpillInstruction(instruction)) {
           it.remove();
         }
       }
     }
+  }
+
+  private static boolean isSpillInstruction(Instruction instruction) {
+    Value outValue = instruction.outValue();
+    if (outValue != null && outValue.isFixedRegisterValue()) {
+      // Only move and const number instructions are inserted for spill and phi moves. The
+      // const number instructions are for values that can be rematerialized instead of
+      // spilled.
+      assert instruction.getNumber() == -1;
+      assert instruction.isMove() || instruction.isConstNumber();
+      assert !instruction.isDebugInstruction();
+      return true;
+    }
+    return false;
   }
 
   private void clearRegisterAssignments() {
@@ -1578,7 +1517,7 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
     splitOverlappingInactiveIntervals(unhandledInterval, needsRegisterPair, candidate);
   }
 
-  private void splitOverlappingInactiveIntervals(
+  protected void splitOverlappingInactiveIntervals(
       LiveIntervals unhandledInterval,
       boolean needsRegisterPair,
       int candidate) {
@@ -1590,10 +1529,16 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
           (needsRegisterPair && intervals.usesRegister(candidate + 1))) &&
           intervals.overlaps(unhandledInterval)) {
         if (intervals.isLinked() && !intervals.isArgumentInterval()) {
+          // If the inactive register is linked but not an argument, it needs to get the
+          // same register again at the next use after the start of the unhandled interval.
+          // If there are no such uses, we can use a different register for the remainder
+          // of the inactive interval and therefore do not have to split here.
           int nextUsePosition = intervals.firstUseAfter(unhandledInterval.getStart());
-          LiveIntervals split = intervals.splitBefore(nextUsePosition);
-          split.setRegister(intervals.getRegister());
-          newInactive.add(split);
+          if (nextUsePosition != Integer.MAX_VALUE) {
+            LiveIntervals split = intervals.splitBefore(nextUsePosition);
+            split.setRegister(intervals.getRegister());
+            newInactive.add(split);
+          }
         }
         if (intervals.getStart() > unhandledInterval.getStart()) {
           // The inactive live intervals hasn't started yet. Clear the temporary register
@@ -2032,7 +1977,7 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
     code.blocks.forEach(BasicBlock::clearUserInfo);
   }
 
-  private Value createValue(MoveType type) {
+  private Value createValue(ValueType type) {
     Value value = code.createValue(type, null);
     value.setNeedsRegister(true);
     return value;
@@ -2097,7 +2042,7 @@ public class LinearScanRegisterAllocator implements RegisterAllocator {
   }
 
   private Value createSentinelRegisterValue() {
-    return createValue(MoveType.OBJECT);
+    return createValue(ValueType.OBJECT);
   }
 
   private LiveIntervals createSentinelLiveInterval(Value sentinelValue) {

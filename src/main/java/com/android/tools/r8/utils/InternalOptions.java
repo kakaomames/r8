@@ -59,6 +59,7 @@ public class InternalOptions {
   public boolean inlineAccessors = true;
   public boolean removeSwitchMaps = true;
   public final OutlineOptions outline = new OutlineOptions();
+  public boolean propagateMemberValue = true;
 
   // Number of threads to use while processing the dex files.
   public int numberOfThreads = NOT_SPECIFIED;
@@ -118,7 +119,6 @@ public class InternalOptions {
   public boolean allowParameterName = false;
 
   public boolean debug = false;
-  public boolean singleStepDebug = false;
   public final TestingOptions testing = new TestingOptions();
 
   public ImmutableList<ProguardConfigurationRule> mainDexKeepRules = ImmutableList.of();

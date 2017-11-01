@@ -3,6 +3,8 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.ir.code;
 
+import com.android.tools.r8.cf.code.CfReturn;
+import com.android.tools.r8.code.MoveType;
 import com.android.tools.r8.code.ReturnObject;
 import com.android.tools.r8.code.ReturnVoid;
 import com.android.tools.r8.code.ReturnWide;
@@ -10,20 +12,22 @@ import com.android.tools.r8.dex.Constants;
 import com.android.tools.r8.errors.Unreachable;
 import com.android.tools.r8.graph.AppInfoWithSubtyping;
 import com.android.tools.r8.graph.DexType;
+import com.android.tools.r8.ir.conversion.CfBuilder;
+import com.android.tools.r8.ir.conversion.CfBuilder.StackHelper;
 import com.android.tools.r8.ir.conversion.DexBuilder;
 import com.android.tools.r8.ir.optimize.Inliner.Constraint;
 
 public class Return extends JumpInstruction {
 
   // Need to keep track of the original return type, as a null value will have MoveType.SINGLE.
-  final private MoveType returnType;
+  final private ValueType returnType;
 
   public Return() {
     super(null);
     returnType = null;
   }
 
-  public Return(Value value, MoveType returnType) {
+  public Return(Value value, ValueType returnType) {
     super(null, value);
     this.returnType = returnType;
   }
@@ -32,7 +36,7 @@ public class Return extends JumpInstruction {
     return inValues.size() == 0;
   }
 
-  public MoveType getReturnType() {
+  public ValueType getReturnType() {
     return returnType;
   }
 
@@ -45,19 +49,16 @@ public class Return extends JumpInstruction {
     if (isReturnVoid()) {
       return new ReturnVoid();
     } else {
-      switch (returnValue().type) {
+      switch (MoveType.fromValueType(returnType)) {
         case OBJECT:
-          assert returnType == MoveType.OBJECT;
+          assert returnValue().outType().isObject() || returnValue().outType().isSingle();
           return new ReturnObject(builder.allocatedRegister(returnValue(), getNumber()));
         case SINGLE:
-          if (returnType == MoveType.OBJECT) {
-            return new ReturnObject(builder.allocatedRegister(returnValue(), getNumber()));
-          } else {
-            assert returnType == MoveType.SINGLE;
-            return new com.android.tools.r8.code.Return(builder.allocatedRegister(returnValue(), getNumber()));
-          }
+          assert returnValue().outType().isSingle();
+          return new com.android.tools.r8.code.Return(
+              builder.allocatedRegister(returnValue(), getNumber()));
         case WIDE:
-          assert returnType == MoveType.WIDE;
+          assert returnValue().outType().isWide();
           return new ReturnWide(builder.allocatedRegister(returnValue(), getNumber()));
         default:
           throw new Unreachable();
@@ -112,5 +113,17 @@ public class Return extends JumpInstruction {
   @Override
   public Constraint inliningConstraint(AppInfoWithSubtyping info, DexType holder) {
     return Constraint.ALWAYS;
+  }
+
+  @Override
+  public void insertLoadAndStores(InstructionListIterator it, StackHelper stack) {
+    if (!isReturnVoid()) {
+      stack.loadInValues(this, it);
+    }
+  }
+
+  @Override
+  public void buildCf(CfBuilder builder) {
+    builder.add(new CfReturn());
   }
 }

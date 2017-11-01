@@ -218,7 +218,7 @@ public class R8Command extends BaseCompilerCommand {
 
       ProguardConfiguration.Builder configurationBuilder;
       if (proguardConfigs.isEmpty()) {
-        configurationBuilder = ProguardConfiguration.builderInitializedWithDefaults(factory);
+        configurationBuilder = ProguardConfiguration.builder(factory);
       } else {
         ProguardConfigurationParser parser =
             new ProguardConfigurationParser(factory, getDiagnosticsHandler());
@@ -476,6 +476,7 @@ public class R8Command extends BaseCompilerCommand {
       internal.inlineAccessors = false;
       internal.removeSwitchMaps = false;
       internal.outline.enabled = false;
+      internal.propagateMemberValue = false;
     }
     assert !internal.skipMinification;
     internal.skipMinification = !useMinification() || !proguardConfiguration.isObfuscating();

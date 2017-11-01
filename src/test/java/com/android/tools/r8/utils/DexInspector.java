@@ -43,7 +43,6 @@ import com.android.tools.r8.code.SputObject;
 import com.android.tools.r8.code.SputShort;
 import com.android.tools.r8.code.SputWide;
 import com.android.tools.r8.dex.ApplicationReader;
-import com.android.tools.r8.graph.DexAccessFlags;
 import com.android.tools.r8.graph.DexAnnotation;
 import com.android.tools.r8.graph.DexApplication;
 import com.android.tools.r8.graph.DexClass;
@@ -269,6 +268,10 @@ public class DexInspector {
 
     public MethodSubject clinit() {
       return method("void", "<clinit>", ImmutableList.of());
+    }
+
+    public MethodSubject init(List<String> parameters) {
+      return method("void", "<init>", parameters);
     }
 
     public MethodSubject method(MethodSignature signature) {
@@ -502,10 +505,6 @@ public class DexInspector {
 
   public abstract class MemberSubject extends Subject {
 
-    public abstract boolean hasAll(DexAccessFlags flags);
-
-    public abstract boolean hasNone(DexAccessFlags flags);
-
     public abstract boolean isStatic();
 
     public abstract boolean isFinal();
@@ -520,6 +519,8 @@ public class DexInspector {
     public abstract boolean isAbstract();
 
     public abstract boolean isBridge();
+
+    public abstract boolean isInstanceInitializer();
 
     public abstract boolean isClassInitializer();
 
@@ -550,16 +551,6 @@ public class DexInspector {
     }
 
     @Override
-    public boolean hasAll(DexAccessFlags flags) {
-      return false;
-    }
-
-    @Override
-    public boolean hasNone(DexAccessFlags flags) {
-      return true;
-    }
-
-    @Override
     public boolean isStatic() {
       return false;
     }
@@ -576,6 +567,11 @@ public class DexInspector {
 
     @Override
     public boolean isBridge() {
+      return false;
+    }
+
+    @Override
+    public boolean isInstanceInitializer() {
       return false;
     }
 
@@ -621,16 +617,6 @@ public class DexInspector {
     }
 
     @Override
-    public boolean hasAll(DexAccessFlags flags) {
-      return dexMethod.accessFlags.containsAllOf(flags);
-    }
-
-    @Override
-    public boolean hasNone(DexAccessFlags flags) {
-      return dexMethod.accessFlags.containsNoneOf(flags);
-    }
-
-    @Override
     public boolean isStatic() {
       return dexMethod.accessFlags.isStatic();
     }
@@ -648,6 +634,11 @@ public class DexInspector {
     @Override
     public boolean isBridge() {
       return dexMethod.accessFlags.isBridge();
+    }
+
+    @Override
+    public boolean isInstanceInitializer() {
+      return dexMethod.isInstanceInitializer();
     }
 
     @Override
@@ -703,16 +694,6 @@ public class DexInspector {
   public class AbsentFieldSubject extends FieldSubject {
 
     @Override
-    public boolean hasAll(DexAccessFlags flags) {
-      return false;
-    }
-
-    @Override
-    public boolean hasNone(DexAccessFlags flags) {
-      return true;
-    }
-
-    @Override
     public boolean isStatic() {
       return false;
     }
@@ -766,16 +747,6 @@ public class DexInspector {
     public FoundFieldSubject(DexEncodedField dexField, FoundClassSubject clazz) {
       this.clazz = clazz;
       this.dexField = dexField;
-    }
-
-    @Override
-    public boolean hasAll(DexAccessFlags flags) {
-      return dexField.accessFlags.containsAllOf(flags);
-    }
-
-    @Override
-    public boolean hasNone(DexAccessFlags flags) {
-      return dexField.accessFlags.containsNoneOf(flags);
     }
 
     @Override

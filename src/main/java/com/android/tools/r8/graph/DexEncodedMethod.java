@@ -24,8 +24,8 @@ import com.android.tools.r8.dex.JumboStringRewriter;
 import com.android.tools.r8.dex.MixedSectionCollection;
 import com.android.tools.r8.ir.code.IRCode;
 import com.android.tools.r8.ir.code.Invoke;
-import com.android.tools.r8.ir.code.MoveType;
 import com.android.tools.r8.ir.code.ValueNumberGenerator;
+import com.android.tools.r8.ir.code.ValueType;
 import com.android.tools.r8.ir.conversion.DexBuilder;
 import com.android.tools.r8.ir.optimize.Inliner.Constraint;
 import com.android.tools.r8.ir.optimize.Inliner.Reason;
@@ -85,7 +85,7 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
       new DexEncodedMethod(null, null, null, null, null);
 
   public final DexMethod method;
-  public final DexAccessFlags accessFlags;
+  public final MethodAccessFlags accessFlags;
   public DexAnnotationSet annotations;
   public DexAnnotationSetRefList parameterAnnotations;
   private Code code;
@@ -186,8 +186,12 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
 
   public List<DebugPositionRange> debugPositionRangeList = null;
 
-  public DexEncodedMethod(DexMethod method, DexAccessFlags accessFlags,
-      DexAnnotationSet annotations, DexAnnotationSetRefList parameterAnnotations, Code code) {
+  public DexEncodedMethod(
+      DexMethod method,
+      MethodAccessFlags accessFlags,
+      DexAnnotationSet annotations,
+      DexAnnotationSetRefList parameterAnnotations,
+      Code code) {
     this.method = method;
     this.accessFlags = accessFlags;
     this.annotations = annotations;
@@ -270,6 +274,10 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
     return code == null
         ? null
         : code.asDexCode().buildIR(this, options, valueNumberGenerator);
+  }
+
+  public void setCode(Code code) {
+    this.code = code;
   }
 
   public void setCode(
@@ -383,7 +391,7 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
     }
     int requiredArgRegisters = accessFlags.isStatic() ? 0 : 1;
     for (DexType type : method.proto.parameters.values) {
-      requiredArgRegisters += MoveType.fromDexType(type).requiredRegisters();
+      requiredArgRegisters += ValueType.fromDexType(type).requiredRegisters();
     }
     // Passing null as highestSortingString is save, as ConstString instructions are not allowed.
     return new DexCode(Math.max(numberOfRegisters, requiredArgRegisters), requiredArgRegisters,
@@ -667,7 +675,7 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
   private static class Builder {
 
     private DexMethod method;
-    private DexAccessFlags accessFlags;
+    private MethodAccessFlags accessFlags;
     private DexAnnotationSet annotations;
     private DexAnnotationSetRefList parameterAnnotations;
     private Code code;
@@ -677,7 +685,7 @@ public class DexEncodedMethod extends KeyedDexItem<DexMethod> {
     private Builder(DexEncodedMethod from) {
       // Copy all the mutable state of a DexEncodedMethod here.
       method = from.method;
-      accessFlags = new DexAccessFlags(from.accessFlags.get());
+      accessFlags = from.accessFlags.copy();
       annotations = from.annotations;
       parameterAnnotations = from.parameterAnnotations;
       code = from.code;
