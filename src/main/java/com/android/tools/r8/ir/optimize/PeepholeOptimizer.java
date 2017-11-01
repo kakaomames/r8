@@ -11,7 +11,6 @@ import com.android.tools.r8.ir.code.Goto;
 import com.android.tools.r8.ir.code.IRCode;
 import com.android.tools.r8.ir.code.Instruction;
 import com.android.tools.r8.ir.code.InstructionListIterator;
-import com.android.tools.r8.ir.code.MoveType;
 import com.android.tools.r8.ir.code.Value;
 import com.android.tools.r8.ir.regalloc.LinearScanRegisterAllocator;
 import com.android.tools.r8.ir.regalloc.LiveIntervals;
@@ -286,7 +285,8 @@ public class PeepholeOptimizer {
             }
             int outRegister = allocator.getRegisterForValue(outValue, instructionNumber);
             ConstNumber numberInRegister = registerToNumber.get(outRegister);
-            if (numberInRegister != null && numberInRegister.identicalNonValueNonPositionParts(current)) {
+            if (numberInRegister != null
+                && numberInRegister.identicalNonValueNonPositionParts(current)) {
               // This instruction is not needed, the same constant is already in this register.
               // We don't consider the positions of the two (non-throwing) instructions.
               iterator.remove();
@@ -294,7 +294,7 @@ public class PeepholeOptimizer {
               // Insert the current constant in the mapping. Make sure to clobber the second
               // register if wide.
               registerToNumber.put(outRegister, current.asConstNumber());
-              if (current.outType() == MoveType.WIDE) {
+              if (current.outType().isWide()) {
                 registerToNumber.remove(outRegister + 1);
               }
             }

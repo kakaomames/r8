@@ -76,7 +76,7 @@ public class TestBase {
       for (Class clazz : classes) {
         try (FileInputStream in =
             new FileInputStream(ToolHelper.getClassFileForTestClass(clazz).toFile())) {
-          out.putNextEntry(new ZipEntry(clazz.getCanonicalName().replace('.', '/') + ".class"));
+          out.putNextEntry(new ZipEntry(ToolHelper.getJarEntryForTestClass(clazz)));
           ByteStreams.copy(in, out);
           out.closeEntry();
         }
@@ -347,5 +347,15 @@ public class TestBase {
     InternalOptions options = new InternalOptions();
     DexApplication dexApplication = new ApplicationReader(app, options, new Timing("XX")).read();
     System.out.println(SmaliWriter.smali(dexApplication, options));
+  }
+
+  public enum MinifyMode {
+    NONE,
+    JAVA,
+    AGGRESSIVE;
+
+    public boolean isMinify() {
+      return this != NONE;
+    }
   }
 }

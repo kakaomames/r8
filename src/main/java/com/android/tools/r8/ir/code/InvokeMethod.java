@@ -9,6 +9,7 @@ import com.android.tools.r8.graph.DexClass;
 import com.android.tools.r8.graph.DexEncodedMethod;
 import com.android.tools.r8.graph.DexMethod;
 import com.android.tools.r8.graph.DexType;
+import com.android.tools.r8.ir.conversion.CfBuilder.StackHelper;
 import com.android.tools.r8.ir.optimize.Inliner.Constraint;
 import com.android.tools.r8.ir.optimize.Inliner.InlineAction;
 import com.android.tools.r8.ir.optimize.InliningOracle;
@@ -21,6 +22,11 @@ public abstract class InvokeMethod extends Invoke {
   public InvokeMethod(DexMethod target, Value result, List<Value> arguments) {
     super(result, arguments);
     this.method = target;
+  }
+
+  @Override
+  public DexType getReturnType() {
+    return method.proto.returnType;
   }
 
   public DexMethod getInvokedMethod() {
@@ -76,4 +82,17 @@ public abstract class InvokeMethod extends Invoke {
   }
 
   public abstract InlineAction computeInlining(InliningOracle decider);
+
+  @Override
+  public void insertLoadAndStores(InstructionListIterator it, StackHelper stack) {
+    stack.loadInValues(this, it);
+    if (method.proto.returnType.isVoidType()) {
+      return;
+    }
+    if (outValue == null) {
+      stack.popOutValue(this, it);
+    } else {
+      stack.storeOutValue(this, it);
+    }
+  }
 }
