@@ -1,7 +1,7 @@
 java_binary_host {
-    name: "d8",
-    wrapper: "etc/d8",
-    manifest: "manifest_d8.txt",
+    name: "d8-compat-dx",
+    wrapper: "etc/d8-compat-dx",
+    manifest: "manifest_d8_compat_dx.txt",
     static_libs: [ "r8-src" ],
 }
 
