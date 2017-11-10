@@ -22,6 +22,30 @@
       "revId": "bcbe4940f00492d71180e18a92c19bb68171268c",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": false
+    },
+    {
+      "key": {
+        "uuid": "4ac743f0_f7f07da2",
+        "filename": "Android.bp",
+        "patchSetId": 1
+      },
+      "lineNbr": 2,
+      "author": {
+        "id": 1080224
+      },
+      "writtenOn": "2017-11-10T09:15:42Z",
+      "side": 1,
+      "message": "That\u0027s a good point.",
+      "parentUuid": "5d2c36f4_b38f55a8",
+      "range": {
+        "startLine": 2,
+        "startChar": 11,
+        "endLine": 2,
+        "endChar": 28
+      },
+      "revId": "bcbe4940f00492d71180e18a92c19bb68171268c",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
     }
   ]
 }
