@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "d9e1e20b_baa3d8d2",
+        "filename": "Android.bp",
+        "patchSetId": 1
+      },
+      "lineNbr": 13,
+      "author": {
+        "id": 1121678
+      },
+      "writtenOn": "2017-11-16T16:20:16Z",
+      "side": 1,
+      "message": "How do we deal with R8 here? Right now we have\n\nR8_COMPAT_PROGUARD_JAR :\u003d prebuilts/r8/compatproguard-master.jar\n\nin config.mk, and\n\ndefine transform-jar-to-dex-r8\n@echo R8: $@\n$(hide) $(JAVA) -jar $(R8_COMPAT_PROGUARD_JAR) -injars \u0027$\u003c$(PRIVATE_PROGUARD_INJAR_FILTERS)\u0027 \\\n    --min-api $(PRIVATE_MIN_SDK_VERSION) \\\n    --force-proguard-compatibility --output $(subst classes.dex,,$@) \\\n    $(PRIVATE_PROGUARD_FLAGS) \\\n    $(addprefix -injars , $(PRIVATE_EXTRA_INPUT_JAR)) \\\n    $(PRIVATE_DX_FLAGS)\nendef\n\nin definitions.mk.\n\nI ended up using \"$(JAVA) -jar $(R8_COMPAT_PROGUARD_JAR)\", because calling the script r8-compat-proguard did not work.",
+      "range": {
+        "startLine": 8,
+        "startChar": 0,
+        "endLine": 13,
+        "endChar": 1
+      },
+      "revId": "e6f7a7dbbc25fad64a3f63d99a3dc4889c322343",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
+    }
+  ]
+}
