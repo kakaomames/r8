@@ -4,11 +4,34 @@
 package enclosingmethod;
 
 public class OuterClass {
+  // Named member class.
   public class AClass {
 
   }
 
+  static {
+    // Named local class. Will have an enclosing-method annotation with a zero method by being
+    // defined in the static initializer.
+    class LocalClass extends AbstractClass {
+
+      @Override
+      public int anInt() {
+        return 7;
+      }
+    }
+
+    // Anonymous inner class. Will have the same zero-method enclosing-method annotation.
+    print(new AbstractClass() {
+      @Override
+      public int anInt() {
+        return 42;
+      }
+    });
+    print(new LocalClass());
+  }
+
   public void aMethod() {
+    // Local class with a non-zero-method enclosing-method annotation.
     class AnotherClass extends AbstractClass {
 
       @Override
@@ -17,6 +40,7 @@ public class OuterClass {
       }
     }
 
+    // Anonymous inner class with a non-zero-method enclosing-method annotation.
     print(new AbstractClass() {
       @Override
       public int anInt() {
