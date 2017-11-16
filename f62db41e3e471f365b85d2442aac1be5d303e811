@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "9977e1ca_c1e56653",
+        "filename": "/COMMIT_MSG",
+        "patchSetId": 1
+      },
+      "lineNbr": 7,
+      "author": {
+        "id": 1086523
+      },
+      "writtenOn": "2017-11-16T22:57:17Z",
+      "side": 1,
+      "message": "Please be more specific with the change (e.g. Grant Verified +1 on r8-wip-dev to mdb/r8-team\n\nBug: 6662699).",
+      "range": {
+        "startLine": 7,
+        "startChar": 0,
+        "endLine": 7,
+        "endChar": 28
+      },
+      "revId": "f62db41e3e471f365b85d2442aac1be5d303e811",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
+    }
+  ]
+}
