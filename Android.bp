@@ -6,9 +6,9 @@ java_binary_host {
 }
 
 java_binary_host {
-    name: "r8",
-    wrapper: "etc/r8",
-    manifest: "manifest_r8.txt",
+    name: "r8-compat-proguard",
+    wrapper: "etc/r8-compat-proguard",
+    manifest: "manifest_r8_compat_proguard.txt",
     static_libs: [ "r8-src" ],
 }
 

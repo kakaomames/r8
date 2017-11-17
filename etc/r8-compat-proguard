@@ -34,7 +34,7 @@ progdir=`pwd`
 prog="${progdir}"/`basename "${prog}"`
 cd "${oldwd}"
 
-jarfile=r8.jar
+jarfile=r8-compat-proguard.jar
 libdir="$progdir"
 
 if [ ! -r "$libdir/$jarfile" ]; then
@@ -52,8 +52,6 @@ if [ ! -r "$libdir/$jarfile" ]; then
     echo `basename "$prog"`": can't find $jarfile"
     exit 1
 fi
-
-echo $progdir
 
 # By default, give r8 a max heap size of 1 gig. This can be overridden
 # by using a "-J" option (see below).
