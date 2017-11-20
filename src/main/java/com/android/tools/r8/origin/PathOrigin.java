@@ -6,12 +6,15 @@ package com.android.tools.r8.origin;
 
 import java.nio.file.Path;
 
-/** Path component in an origin description. */
+/**
+ * Path component in an origin description.
+ */
 public class PathOrigin extends Origin {
+
   private final Path path;
 
-  public PathOrigin(Path path, Origin parent) {
-    super(parent);
+  public PathOrigin(Path path) {
+    super(root());
     assert path != null;
     this.path = path;
   }
@@ -19,5 +22,9 @@ public class PathOrigin extends Origin {
   @Override
   public String part() {
     return path.toString();
+  }
+
+  public Path getPath() {
+    return path;
   }
 }
