@@ -10,9 +10,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+/** Base test configuration with CF version of JDWP. */
 public class CfDebugTestConfig extends DebugTestConfig {
 
-  public static final Path JDWP_JAR = ToolHelper.getJdwpTestsJarPath(AndroidApiLevel.N.getLevel());
+  public static final Path JDWP_JAR =
+      ToolHelper.getJdwpTestsCfJarPath(AndroidApiLevel.N.getLevel());
 
   public CfDebugTestConfig() {
     this(Collections.emptyList());
@@ -28,7 +30,7 @@ public class CfDebugTestConfig extends DebugTestConfig {
   }
 
   @Override
-  public RuntimeKind getRuntimeKind() {
+  public final RuntimeKind getRuntimeKind() {
     return RuntimeKind.CF;
   }
 }
