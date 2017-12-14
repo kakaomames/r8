@@ -19,7 +19,7 @@ import org.objectweb.asm.Opcodes;
  *       Interface.aMethod();
  *     }
  *   }
- * </pre>~
+ * </pre>
  */
 public class MainDump implements Opcodes {
 
