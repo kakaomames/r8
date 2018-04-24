@@ -9,6 +9,7 @@ import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -35,5 +36,22 @@ public class TreeShakingMinificationTest extends TreeShakingTest {
   @Test
   public void test() throws Exception {
     runTest(null, null, null, ImmutableList.of("src/test/examples/minification/keep-rules.txt"));
+  }
+
+  @Ignore
+  @Test
+  public void testConflictmapping() throws Exception {
+    runTest(
+        null, null, null, ImmutableList.of("src/test/examples/minification/conflict-mapping.txt"));
+  }
+
+  @Ignore
+  @Test
+  public void testKeeprulesapplyconflictmapping() throws Exception {
+    runTest(
+        null,
+        null,
+        null,
+        ImmutableList.of("src/test/examples/minification/keep-rules-apply-conflict-mapping.txt"));
   }
 }
