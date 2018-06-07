@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "key": {
+        "uuid": "57685ebb_6f1bcf8d",
+        "filename": "Android.bp",
+        "patchSetId": 2
+      },
+      "lineNbr": 42,
+      "author": {
+        "id": 1095168
+      },
+      "writtenOn": "2018-06-07T06:08:48Z",
+      "side": 1,
+      "message": "Now that you are editing this file, can you remove this one? I added gson-2.7 as a dependency first. Then landed the move to use gson and now we can remove json-simple.",
+      "range": {
+        "startLine": 42,
+        "startChar": 8,
+        "endLine": 42,
+        "endChar": 37
+      },
+      "revId": "7b13ce690f894438aaf251e282ee7356008e584f",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
+    }
+  ]
+}
