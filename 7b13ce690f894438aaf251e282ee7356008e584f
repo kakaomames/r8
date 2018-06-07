@@ -22,6 +22,30 @@
       "revId": "7b13ce690f894438aaf251e282ee7356008e584f",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "2f30c5ec_f342992c",
+        "filename": "Android.bp",
+        "patchSetId": 2
+      },
+      "lineNbr": 42,
+      "author": {
+        "id": 1075064
+      },
+      "writtenOn": "2018-06-07T06:12:11Z",
+      "side": 1,
+      "message": "I believe I can delete that deps jar and remove the line here?",
+      "parentUuid": "57685ebb_6f1bcf8d",
+      "range": {
+        "startLine": 42,
+        "startChar": 8,
+        "endLine": 42,
+        "endChar": 37
+      },
+      "revId": "7b13ce690f894438aaf251e282ee7356008e584f",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": true
     }
   ]
 }
