@@ -30,14 +30,16 @@ java_library_host  {
 java_import_host {
     name: "r8-support",
     jars: [
+        "deps/annotations-13.0.jar",
         "deps/asm-6.0.jar",
         "deps/asm-commons-6.0.jar",
         "deps/asm-tree-6.0.jar",
         "deps/asm-util-6.0.jar",
         "deps/fastutil-7.2.0.jar",
         "deps/gson-2.7.jar",
-        "deps/jopt-simple-4.6.jar",
-        "deps/json-simple-1.1.1.jar",
         "deps/guava-23.0.jar",
+        "deps/jopt-simple-4.6.jar",
+        "deps/kotlin-stdlib-1.2.41.jar",
+        "deps/kotlinx-metadata-jvm-0.0.2.jar",
     ],
 }
