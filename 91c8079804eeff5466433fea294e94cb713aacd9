@@ -22,6 +22,30 @@
       "revId": "91c8079804eeff5466433fea294e94cb713aacd9",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": true
+    },
+    {
+      "key": {
+        "uuid": "b1284c0f_98566866",
+        "filename": "Android.bp",
+        "patchSetId": 1
+      },
+      "lineNbr": 41,
+      "author": {
+        "id": 1075064
+      },
+      "writtenOn": "2018-07-09T22:06:27Z",
+      "side": 1,
+      "message": "Tested again, and you\u0027re right; it\u0027s no longer necessary to include stdlib. meatadata-jvm itself includes (or shadow in the build term) necessary part.",
+      "parentUuid": "b2bc19d7_8e67a4eb",
+      "range": {
+        "startLine": 41,
+        "startChar": 8,
+        "endLine": 41,
+        "endChar": 39
+      },
+      "revId": "91c8079804eeff5466433fea294e94cb713aacd9",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
     }
   ]
 }
