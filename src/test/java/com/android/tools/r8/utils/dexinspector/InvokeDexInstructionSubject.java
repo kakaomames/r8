@@ -10,7 +10,7 @@ import com.android.tools.r8.graph.DexMethod;
 public class InvokeDexInstructionSubject extends DexInstructionSubject
     implements InvokeInstructionSubject {
 
-  private DexInspector dexInspector;
+  private final DexInspector dexInspector;
 
   public InvokeDexInstructionSubject(DexInspector dexInspector, Instruction instruction) {
     super(instruction);

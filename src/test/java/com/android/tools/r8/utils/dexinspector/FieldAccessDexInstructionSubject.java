@@ -9,7 +9,7 @@ import com.android.tools.r8.code.Instruction;
 public class FieldAccessDexInstructionSubject extends DexInstructionSubject
     implements FieldAccessInstructionSubject {
 
-  private DexInspector dexInspector;
+  private final DexInspector dexInspector;
 
   public FieldAccessDexInstructionSubject(DexInspector dexInspector, Instruction instruction) {
     super(instruction);
