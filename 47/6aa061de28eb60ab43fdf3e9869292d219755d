@@ -1,0 +1,9 @@
+Autosubmit+1: Mads Ager <ager@google.com>
+Presubmit-Verified+1: Treehugger Robot <treehugger-gerrit@google.com>
+Code-Review+2: Rico Wind <ricow@google.com>
+Verified+1: Mads Ager <ager@google.com>
+Submitted-by: Treehugger Robot <treehugger-gerrit@google.com>
+Submitted-at: Thu, 30 Aug 2018 12:24:14 +0000
+Reviewed-on: https://android-review.googlesource.com/741882
+Project: platform/external/r8
+Branch: refs/heads/r8-wip-dev
