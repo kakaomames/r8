@@ -36,12 +36,12 @@ public class Dup extends Instruction {
 
   @Override
   public boolean identicalNonValueNonPositionParts(Instruction other) {
-    return false;
+    throw new Unreachable();
   }
 
   @Override
   public int compareNonValueParts(Instruction other) {
-    return 0;
+    throw new Unreachable();
   }
 
   @Override
@@ -61,10 +61,22 @@ public class Dup extends Instruction {
   }
 
   @Override
-  public void insertLoadAndStores(InstructionListIterator it, LoadStoreHelper helper) {}
+  public void insertLoadAndStores(InstructionListIterator it, LoadStoreHelper helper) {
+    // Intentionally empty. Dup is a stack operation.
+  }
 
   @Override
   public boolean hasInvariantOutType() {
     return false;
+  }
+
+  @Override
+  public boolean isDup() {
+    return true;
+  }
+
+  @Override
+  public Dup asDup() {
+    return this;
   }
 }
