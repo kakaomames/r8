@@ -28,6 +28,16 @@ public class CfConstString extends CfInstruction {
   }
 
   @Override
+  public CfConstString asConstString() {
+    return this;
+  }
+
+  @Override
+  public boolean isConstString() {
+    return true;
+  }
+
+  @Override
   public void write(MethodVisitor visitor, NamingLens lens) {
     visitor.visitLdcInsn(string.toString());
   }
@@ -39,7 +49,7 @@ public class CfConstString extends CfInstruction {
 
   @Override
   public boolean canThrow() {
-    // const-class and const-string* may throw in dex.
+    // The ldc instruction may throw in Java bytecode.
     return true;
   }
 
