@@ -4,13 +4,13 @@
 package com.android.tools.r8;
 
 import com.android.tools.r8.TestBase.Backend;
-import com.android.tools.r8.graph.invokesuper.Consumer;
+import com.android.tools.r8.ToolHelper.ProcessResult;
 import com.android.tools.r8.utils.AndroidApp;
 import com.android.tools.r8.utils.codeinspector.CodeInspector;
 import java.io.IOException;
 import java.util.concurrent.ExecutionException;
 
-public class R8TestCompileResult extends TestCompileResult {
+public class R8TestCompileResult extends TestCompileResult<R8TestRunResult> {
 
   private final Backend backend;
   private final String proguardMap;
@@ -32,9 +32,7 @@ public class R8TestCompileResult extends TestCompileResult {
   }
 
   @Override
-  public TestCompileResult inspect(Consumer<CodeInspector> consumer)
-      throws IOException, ExecutionException {
-    consumer.accept(new CodeInspector(app, proguardMap));
-    return this;
+  public R8TestRunResult createRunResult(AndroidApp app, ProcessResult result) {
+    return new R8TestRunResult(app, result, proguardMap);
   }
 }
