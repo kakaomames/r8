@@ -14,32 +14,19 @@ public enum ValueType {
   OBJECT,
   INT,
   FLOAT,
-  INT_OR_FLOAT,
-  INT_OR_FLOAT_OR_NULL,
   LONG,
-  DOUBLE,
-  LONG_OR_DOUBLE;
+  DOUBLE;
 
   public boolean isObject() {
     return this == OBJECT;
   }
 
   public boolean isSingle() {
-    return this == INT || this == FLOAT || this == INT_OR_FLOAT;
+    return this == INT || this == FLOAT;
   }
 
   public boolean isWide() {
-    return this == LONG || this == DOUBLE || this == LONG_OR_DOUBLE;
-  }
-
-  public boolean isObjectOrSingle() {
-    return !isWide();
-  }
-
-  public boolean isPreciseType() {
-    return this != ValueType.INT_OR_FLOAT
-        && this != ValueType.LONG_OR_DOUBLE
-        && this != ValueType.INT_OR_FLOAT_OR_NULL;
+    return this == LONG || this == DOUBLE;
   }
 
   public int requiredRegisters() {
@@ -56,16 +43,15 @@ public enum ValueType {
         return ValueType.INT;
       case FLOAT:
         return ValueType.FLOAT;
-      case INT_OR_FLOAT:
-        return ValueType.INT_OR_FLOAT;
       case LONG:
         return ValueType.LONG;
       case DOUBLE:
         return ValueType.DOUBLE;
-      case LONG_OR_DOUBLE:
-        return ValueType.LONG_OR_DOUBLE;
       case OBJECT:
         return ValueType.OBJECT;
+      case INT_OR_FLOAT:
+      case LONG_OR_DOUBLE:
+        throw new Unreachable("Unexpected imprecise type: " + type);
       default:
         throw new Unreachable("Unexpected member type: " + type);
     }
