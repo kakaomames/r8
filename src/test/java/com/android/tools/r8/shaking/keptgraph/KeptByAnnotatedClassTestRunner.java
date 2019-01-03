@@ -8,9 +8,7 @@ import static org.junit.Assert.assertEquals;
 
 import com.android.tools.r8.TestBase;
 import com.android.tools.r8.references.MethodReference;
-import com.android.tools.r8.shaking.CollectingGraphConsumer;
 import com.android.tools.r8.utils.StringUtils;
-import com.android.tools.r8.utils.codeinspector.CodeInspector;
 import com.android.tools.r8.utils.graphinspector.GraphInspector;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -40,27 +38,24 @@ public class KeptByAnnotatedClassTestRunner extends TestBase {
     MethodReference barMethod = methodFromMethod(CLASS.getDeclaredMethod("bar"));
     MethodReference bazMethod = methodFromMethod(CLASS.getDeclaredMethod("baz"));
 
-    CollectingGraphConsumer graphConsumer = new CollectingGraphConsumer(null);
-    CodeInspector codeInspector =
+    GraphInspector inspector =
         testForR8(backend)
-            .setKeptGraphConsumer(graphConsumer)
+            .enableGraphInspector()
             .enableInliningAnnotations()
             .addProgramClasses(CLASS)
             .addKeepRules("-keep @com.android.tools.r8.Keep class * { public *; }")
             .run(CLASS)
             .assertSuccessWithOutput(EXPECTED)
-            .inspector();
-
-    GraphInspector graphInspector = new GraphInspector(graphConsumer, codeInspector);
+            .graphInspector();
 
     // The only root should be the keep annotation rule.
-    assertEquals(1, graphInspector.getRoots().size());
+    assertEquals(1, inspector.getRoots().size());
 
     // Check that the call chain goes from root -> main(unchanged) -> bar(renamed).
-    graphInspector.method(barMethod).assertRenamed().assertInvokedFrom(mainMethod);
-    graphInspector.method(mainMethod).assertNotRenamed().assertKeptByRootRule();
+    inspector.method(barMethod).assertRenamed().assertInvokedFrom(mainMethod);
+    inspector.method(mainMethod).assertNotRenamed().assertKeptByRootRule();
 
     // Check baz is removed.
-    graphInspector.method(bazMethod).assertAbsent();
+    inspector.method(bazMethod).assertAbsent();
   }
 }
