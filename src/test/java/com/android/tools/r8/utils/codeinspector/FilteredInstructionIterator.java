@@ -18,7 +18,6 @@ class FilteredInstructionIterator<T extends InstructionSubject> implements Itera
       CodeInspector codeInspector, MethodSubject method, Predicate<InstructionSubject> predicate) {
     this.iterator = codeInspector.createInstructionIterator(method);
     this.predicate = predicate;
-    hasNext();
   }
 
   @Override
