@@ -4,10 +4,10 @@
 
 package com.android.tools.r8.ir.optimize.inliner;
 
+import static com.android.tools.r8.utils.codeinspector.CodeMatchers.invokesMethod;
 import static com.android.tools.r8.utils.codeinspector.Matchers.isPresent;
 import static org.hamcrest.core.IsNot.not;
 import static org.junit.Assert.assertThat;
-import static org.junit.Assert.assertTrue;
 
 import com.android.tools.r8.NeverInline;
 import com.android.tools.r8.NeverMerge;
@@ -26,6 +26,8 @@ public class InliningWithClassInitializerTest extends TestBase {
   public void test() throws Exception {
     String expectedOutput =
         StringUtils.lines("In A.<clinit>()", "In B.inlineable()", "In B.other()");
+
+    testForJvm().addTestClasspath().run(TestClass.class).assertSuccessWithOutput(expectedOutput);
 
     CodeInspector inspector =
         testForR8(Backend.DEX)
@@ -50,13 +52,7 @@ public class InliningWithClassInitializerTest extends TestBase {
     assertThat(otherMethod, isPresent());
 
     MethodSubject mainMethod = inspector.clazz(TestClass.class).mainMethod();
-    assertTrue(
-        mainMethod
-            .streamInstructions()
-            .anyMatch(
-                instruction ->
-                    instruction.isInvokeStatic()
-                        && instruction.getMethod().equals(otherMethod.getMethod().method)));
+    assertThat(mainMethod, invokesMethod(otherMethod));
   }
 
   static class TestClass {
