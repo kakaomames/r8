@@ -18,8 +18,8 @@ import com.android.tools.r8.utils.codeinspector.CodeInspector;
 import com.android.tools.r8.utils.codeinspector.FieldSubject;
 import com.android.tools.r8.utils.codeinspector.InstructionSubject;
 import com.android.tools.r8.utils.codeinspector.MethodSubject;
+import com.google.common.collect.ImmutableList;
 import java.nio.file.Path;
-import java.util.LinkedList;
 import java.util.List;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -46,9 +46,10 @@ public class FieldRenamingTest extends TestBase {
 
   @BeforeClass
   public static void setUpClass() throws Exception {
-    CLASSES = new LinkedList<>();
-    CLASSES.addAll(ToolHelper.getClassFilesForTestPackage(MAIN.getPackage()));
-    CLASSES.addAll(ToolHelper.getClassFilesForTestPackage(CONCRETE1.getPackage()));
+    CLASSES = ImmutableList.<Path>builder()
+        .addAll(ToolHelper.getClassFilesForTestPackage(MAIN.getPackage()))
+        .addAll(ToolHelper.getClassFilesForTestPackage(CONCRETE1.getPackage()))
+        .build();
   }
 
   @Test
@@ -58,10 +59,9 @@ public class FieldRenamingTest extends TestBase {
     testForProguard()
         .addProgramFiles(inJar)
         .addKeepMainRule(MAIN)
-        .compile()
-        .inspect(this::inspect)
         .run(MAIN)
-        .assertSuccessWithOutput(EXPECTED_OUTPUT);
+        .assertSuccessWithOutput(EXPECTED_OUTPUT)
+        .inspect(this::inspect);
   }
 
   @Test
@@ -69,15 +69,15 @@ public class FieldRenamingTest extends TestBase {
     testForR8(backend)
         .addProgramFiles(CLASSES)
         .addKeepMainRule(MAIN)
-        .compile()
-        .inspect(this::inspect)
         .run(MAIN)
-        .assertSuccessWithOutput(EXPECTED_OUTPUT);
+        .assertSuccessWithOutput(EXPECTED_OUTPUT)
+        .inspect(this::inspect);
   }
 
   private void inspect(CodeInspector inspector) {
     FieldSubject fld = inspector.clazz(CONCRETE1.getTypeName().replace("Concrete1", "Abs"))
         .uniqueFieldWithName("strField");
+    assertThat(fld, isPresent());
 
     ClassSubject main = inspector.clazz(MAIN);
     assertThat(main, isPresent());
