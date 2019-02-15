@@ -6,7 +6,7 @@ package com.android.tools.r8.desugar;
 public class DefaultLambdaWithInvokeInterfaceTest {
 
   public interface I {
-    int run();
+    String run();
   }
 
   public interface J {
@@ -15,11 +15,17 @@ public class DefaultLambdaWithInvokeInterfaceTest {
     }
 
     default I stateful() {
-      return () -> stateless().length();
+      return () -> {
+        String stateless = stateless();
+        return "stateful(" + stateless + ")";
+      };
     }
   }
 
   public static void main(String[] args) {
-    System.out.println(new J() {}.stateful().run());
+    J j = new J() {};
+    I stateful = j.stateful();
+    String run = stateful.run();
+    System.out.println(run);
   }
 }
