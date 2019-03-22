@@ -1,0 +1,7 @@
+Code-Review+2: Christoffer Quist Adamsen <christofferqa@google.com>
+Presubmit-Verified+1: Treehugger Robot <treehugger-gerrit@google.com>
+Submitted-by: Rico Wind <ricow@google.com>
+Submitted-at: Fri, 22 Mar 2019 07:39:28 +0000
+Reviewed-on: https://android-review.googlesource.com/c/platform/external/r8/+/931885
+Project: platform/external/r8
+Branch: refs/heads/master
