@@ -1,0 +1,9 @@
+Code-Review+2: Christoffer Quist Adamsen <christofferqa@google.com>
+Verified+1: Rico Wind <ricow@google.com>
+Autosubmit+1: Rico Wind <ricow@google.com>
+Presubmit-Verified+1: Treehugger Robot <treehugger-gerrit@google.com>
+Submitted-by: Treehugger Robot <treehugger-gerrit@google.com>
+Submitted-at: Fri, 22 Mar 2019 08:09:11 +0000
+Reviewed-on: https://android-review.googlesource.com/c/platform/external/r8/+/932199
+Project: platform/external/r8
+Branch: refs/heads/r8-wip-dev
