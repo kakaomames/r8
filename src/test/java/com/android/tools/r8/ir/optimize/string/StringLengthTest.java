@@ -118,10 +118,7 @@ public class StringLengthTest extends TestBase {
   }
 
   private static boolean isStringLength(DexMethod method) {
-    return method.holder.toDescriptorString().equals("Ljava/lang/String;")
-        && method.getArity() == 0
-        && method.proto.returnType.isIntType()
-        && method.name.toString().equals("length");
+    return method.toSourceString().equals("int java.lang.String.length()");
   }
 
   private long countStringLength(MethodSubject method) {
@@ -145,10 +142,8 @@ public class StringLengthTest extends TestBase {
     ClassSubject mainClass = codeInspector.clazz(MAIN);
     MethodSubject mainMethod = mainClass.mainMethod();
     assertThat(mainMethod, isPresent());
-    long count = countStringLength(mainMethod);
-    assertEquals(expectedStringLengthCount, count);
-    count = countNonZeroConstNumber(mainMethod);
-    assertEquals(expectedConstNumberCount, count);
+    assertEquals(expectedStringLengthCount, countStringLength(mainMethod));
+    assertEquals(expectedConstNumberCount, countNonZeroConstNumber(mainMethod));
   }
 
   @Test
