@@ -12,11 +12,13 @@ import com.android.tools.r8.NeverClassInline;
 import com.android.tools.r8.NeverInline;
 import com.android.tools.r8.TestBase;
 import com.android.tools.r8.TestParameters;
-import com.android.tools.r8.TestParametersCollection;
+import com.android.tools.r8.utils.BooleanUtils;
 import com.android.tools.r8.utils.StringUtils;
 import com.android.tools.r8.utils.codeinspector.ClassSubject;
 import com.android.tools.r8.utils.codeinspector.CodeInspector;
+import com.android.tools.r8.utils.codeinspector.FoundMethodSubject;
 import com.android.tools.r8.utils.codeinspector.MethodSubject;
+import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -25,14 +27,16 @@ import org.junit.runners.Parameterized.Parameters;
 @RunWith(Parameterized.class)
 public class CollisionWithLibraryMethodsTest extends TestBase {
 
+  private final boolean minification;
   private final TestParameters parameters;
 
-  @Parameters(name = "{0}")
-  public static TestParametersCollection params() {
-    return getTestParameters().withAllRuntimes().build();
+  @Parameters(name = "{1}, minification: {0}")
+  public static List<Object[]> params() {
+    return buildParameters(BooleanUtils.values(), getTestParameters().withAllRuntimes().build());
   }
 
-  public CollisionWithLibraryMethodsTest(TestParameters parameters) {
+  public CollisionWithLibraryMethodsTest(boolean minification, TestParameters parameters) {
+    this.minification = minification;
     this.parameters = parameters;
   }
 
@@ -44,6 +48,7 @@ public class CollisionWithLibraryMethodsTest extends TestBase {
         .addKeepMainRule(TestClass.class)
         .enableClassInliningAnnotations()
         .enableInliningAnnotations()
+        .minification(minification)
         .setMinApi(parameters.getRuntime())
         .compile()
         .inspect(this::verify)
@@ -55,9 +60,16 @@ public class CollisionWithLibraryMethodsTest extends TestBase {
     ClassSubject classSubject = inspector.clazz(Greeting.class);
     assertThat(classSubject, isPresent());
 
-    MethodSubject methodSubject = classSubject.uniqueMethodWithName("toString");
+    MethodSubject methodSubject = classSubject.allMethods(FoundMethodSubject::isVirtual).get(0);
     assertThat(methodSubject, isPresent());
-    assertEquals("java.lang.Object", methodSubject.getMethod().method.proto.parameters.toString());
+
+    if (minification) {
+      assertEquals("a", methodSubject.getFinalName());
+      assertEquals(0, methodSubject.getMethod().method.proto.parameters.size());
+    } else {
+      assertEquals("toString1", methodSubject.getFinalName());
+      assertEquals(0, methodSubject.getMethod().method.proto.parameters.size());
+    }
   }
 
   static class TestClass {
