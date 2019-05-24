@@ -10,6 +10,8 @@ import com.android.tools.r8.position.TextPosition;
 import com.android.tools.r8.position.TextRange;
 import com.android.tools.r8.shaking.ProguardKeepRule;
 
+// Note: this could potentially be merged with ConditionalKeepRuleGraphNode
+// and an empty precondition set.
 @Keep
 public final class KeepRuleGraphNode extends GraphNode {
 
