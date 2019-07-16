@@ -6,13 +6,6 @@ java_binary_host {
 }
 
 java_binary_host {
-    name: "d8-compat-dx",
-    wrapper: "etc/d8-compat-dx",
-    manifest: "manifest_d8_compat_dx.txt",
-    static_libs: [ "r8-src" ],
-}
-
-java_binary_host {
     name: "r8-compat-proguard",
     wrapper: "etc/r8-compat-proguard",
     manifest: "manifest_r8_compat_proguard.txt",
