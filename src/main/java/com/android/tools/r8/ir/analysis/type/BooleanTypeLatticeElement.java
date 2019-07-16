@@ -3,7 +3,8 @@
 // BSD-style license that can be found in the LICENSE file.
 package com.android.tools.r8.ir.analysis.type;
 
-public class BooleanTypeLatticeElement extends PrimitiveTypeLatticeElement {
+public class BooleanTypeLatticeElement extends SinglePrimitiveTypeLatticeElement {
+
   private static final BooleanTypeLatticeElement INSTANCE = new BooleanTypeLatticeElement();
 
   static BooleanTypeLatticeElement getInstance() {
