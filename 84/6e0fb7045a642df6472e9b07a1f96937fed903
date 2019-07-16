@@ -1,0 +1,8 @@
+Autosubmit+1: Søren Gjesse <sgjesse@google.com>
+Presubmit-Verified+1: Treehugger Robot <treehugger-gerrit@google.com>
+Code-Review+2: Christoffer Quist Adamsen <christofferqa@google.com>
+Submitted-by: Treehugger Robot <treehugger-gerrit@google.com>
+Submitted-at: Tue, 16 Jul 2019 08:37:32 +0000
+Reviewed-on: https://android-review.googlesource.com/c/platform/external/r8/+/1036891
+Project: platform/external/r8
+Branch: refs/heads/r8-wip-dev
