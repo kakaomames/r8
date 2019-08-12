@@ -1,0 +1,8 @@
+Autosubmit+1: Jinseong Jeon <jsjeon@google.com>
+Presubmit-Verified+1: Treehugger Robot <treehugger-gerrit@google.com>
+Code-Review+2: Jeffrey van Gogh <jvg@google.com>
+Submitted-by: Treehugger Robot <treehugger-gerrit@google.com>
+Submitted-at: Mon, 12 Aug 2019 20:31:52 +0000
+Reviewed-on: https://android-review.googlesource.com/c/platform/external/r8/+/1100314
+Project: platform/external/r8
+Branch: refs/heads/r8-wip-dev
