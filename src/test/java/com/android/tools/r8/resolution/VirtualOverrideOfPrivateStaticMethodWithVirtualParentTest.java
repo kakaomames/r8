@@ -8,10 +8,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.android.tools.r8.AsmTestBase;
-import com.android.tools.r8.D8TestRunResult;
 import com.android.tools.r8.R8TestRunResult;
 import com.android.tools.r8.TestParameters;
 import com.android.tools.r8.TestParametersCollection;
+import com.android.tools.r8.TestRunResult;
 import com.android.tools.r8.TestRuntime;
 import com.android.tools.r8.ToolHelper.DexVm;
 import com.android.tools.r8.graph.DexEncodedMethod;
@@ -153,27 +153,22 @@ public class VirtualOverrideOfPrivateStaticMethodWithVirtualParentTest extends A
 
   @Test
   public void runJvmAndD8() throws Exception {
+    TestRunResult<?> runResult;
     if (parameters.isCfRuntime()) {
-      testForJvm()
-          .addProgramClasses(CLASSES)
-          .addProgramClassFileData(DUMPS)
-          .run(parameters.getRuntime(), Main.class)
-          .assertFailureWithErrorThatMatches(containsString(expectedRuntimeError()));
+      runResult =
+          testForJvm()
+              .addProgramClasses(CLASSES)
+              .addProgramClassFileData(DUMPS)
+              .run(parameters.getRuntime(), Main.class);
     } else {
-      D8TestRunResult runResult =
+      runResult =
           testForD8()
               .addProgramClasses(CLASSES)
               .addProgramClassFileData(DUMPS)
               .setMinApi(parameters.getApiLevel())
               .run(parameters.getRuntime(), Main.class);
-      if (expectedToIncorrectlyRun(parameters.getRuntime())) {
-        // Do to incorrect resolution, some Art VMs will resolve to Base.f (ignoring A.f) and thus
-        // virtual dispatch to C.f.
-        runResult.assertSuccessWithOutputLines("Called C.f");
-      } else {
-        runResult.assertFailureWithErrorThatMatches(containsString(expectedRuntimeError()));
-      }
     }
+    checkResult(runResult);
   }
 
   @Test
@@ -185,11 +180,13 @@ public class VirtualOverrideOfPrivateStaticMethodWithVirtualParentTest extends A
             .addKeepMainRule(Main.class)
             .setMinApi(parameters.getApiLevel())
             .run(parameters.getRuntime(), Main.class);
-    if (expectedToIncorrectlyRun(parameters.getRuntime())
-        // TODO(b/140013075): Due to R8 not marking the "applicable" target, R8 "recover" the error.
-        && parameters.getRuntime().asDex().getVm().isOlderThanOrEqual(DexVm.ART_4_4_4_HOST)) {
+    checkResult(runResult);
+  }
+
+  private void checkResult(TestRunResult<?> runResult) {
+    if (expectedToIncorrectlyRun(parameters.getRuntime())) {
       // Do to incorrect resolution, some Art VMs will resolve to Base.f (ignoring A.f) and thus
-      // virtual dispatch to C.f.
+      // virtual dispatch to C.f. See b/140013075.
       runResult.assertSuccessWithOutputLines("Called C.f");
     } else {
       runResult.assertFailureWithErrorThatMatches(containsString(expectedRuntimeError()));
