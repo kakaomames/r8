@@ -16,11 +16,6 @@ public class SingleEnumValue extends AbstractValue {
   }
 
   @Override
-  public boolean isSingleValue() {
-    return true;
-  }
-
-  @Override
   public boolean isSingleEnumValue() {
     return true;
   }
