@@ -4,8 +4,6 @@
 
 package com.android.tools.r8.naming.applymapping;
 
-import static org.hamcrest.core.StringContains.containsString;
-
 import com.android.tools.r8.CompilationFailedException;
 import com.android.tools.r8.R8TestCompileResult;
 import com.android.tools.r8.TestBase;
@@ -51,15 +49,15 @@ public class ApplyMappingExtendInterfaceTest extends TestBase {
             .addKeepClassAndMembersRulesWithAllowObfuscation(LibI.class)
             .setMinApi(parameters.getApiLevel())
             .compile();
-    // TODO(b/144151805): This should not generate AbstractMethodError.
     testForR8(parameters.getBackend())
         .addProgramClasses(TestI.class, TestA.class, Main.class)
         .addClasspathClasses(LibI.class, Runner.class)
         .addKeepAllClassesRule()
         .addApplyMapping(libCompileResult.getProguardMap())
         .addRunClasspathFiles(libCompileResult.writeToZip())
+        .setMinApi(parameters.getApiLevel())
         .run(parameters.getRuntime(), Main.class)
-        .assertFailureWithErrorThatMatches(containsString("AbstractMethodError"));
+        .assertSuccessWithOutputLines("injectTestA", "injectObject");
   }
 
   public interface LibI {
