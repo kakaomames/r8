@@ -36,7 +36,7 @@ public class InterfaceToImplementingClassDependencyTest extends TestBase {
     // Emtpy.
   }
 
-  public class A implements I {
+  public static class A implements I {
     // Empty.
   }
 
@@ -80,8 +80,8 @@ public class InterfaceToImplementingClassDependencyTest extends TestBase {
           .assertSuccessWithOutputLines("Hello World!");
       // If API level indicates desugaring is needed check the edges are reported.
       if (parameters.getApiLevel().getLevel() < AndroidApiLevel.N.getLevel()) {
-        assertEquals(1, consumer.totalEdgeCount());
         assertTrue(consumer.contains(originI, originA));
+        assertEquals(1, consumer.totalEdgeCount());
       } else {
         assertEquals(0, consumer.totalEdgeCount());
       }
