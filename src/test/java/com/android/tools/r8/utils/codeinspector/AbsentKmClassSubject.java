@@ -4,18 +4,12 @@
 package com.android.tools.r8.utils.codeinspector;
 
 import com.android.tools.r8.graph.DexClass;
-import com.android.tools.r8.kotlin.Kotlin;
-import kotlinx.metadata.KmClass;
+import java.util.List;
 
 public class AbsentKmClassSubject extends KmClassSubject {
 
   @Override
   public DexClass getDexClass() {
-    return null;
-  }
-
-  @Override
-  public KmClass getKmClass(Kotlin kotlin) {
     return null;
   }
 
@@ -32,5 +26,45 @@ public class AbsentKmClassSubject extends KmClassSubject {
   @Override
   public boolean isSynthetic() {
     return false;
+  }
+
+  @Override
+  public List<String> getParameterTypeDescriptorsInFunctions() {
+    return null;
+  }
+
+  @Override
+  public List<String> getReturnTypeDescriptorsInFunctions() {
+    return null;
+  }
+
+  @Override
+  public List<String> getReturnTypeDescriptorsInProperties() {
+    return null;
+  }
+
+  @Override
+  public List<ClassSubject> getParameterTypesInFunctions() {
+    return null;
+  }
+
+  @Override
+  public List<ClassSubject> getReturnTypesInFunctions() {
+    return null;
+  }
+
+  @Override
+  public List<ClassSubject> getReturnTypesInProperties() {
+    return null;
+  }
+
+  @Override
+  public List<String> getSuperTypeDescriptors() {
+    return null;
+  }
+
+  @Override
+  public List<ClassSubject> getSuperTypes() {
+    return null;
   }
 }
