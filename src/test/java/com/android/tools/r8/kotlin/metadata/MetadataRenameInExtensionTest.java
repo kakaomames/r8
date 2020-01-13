@@ -72,8 +72,7 @@ public class MetadataRenameInExtensionTest extends KotlinMetadataTestBase {
     final String superClassName = pkg + ".extension_lib.Super";
     final String bClassName = pkg + ".extension_lib.B";
     compileResult.inspect(inspector -> {
-      ClassSubject sup = inspector.clazz(superClassName);
-      assertThat(sup, not(isPresent()));
+      assertThat(inspector.clazz(superClassName), not(isPresent()));
 
       ClassSubject impl = inspector.clazz(bClassName);
       assertThat(impl, isPresent());
@@ -84,6 +83,7 @@ public class MetadataRenameInExtensionTest extends KotlinMetadataTestBase {
       List<ClassSubject> superTypes = kmClass.getSuperTypes();
       assertTrue(superTypes.stream().noneMatch(
           supertype -> supertype.getFinalDescriptor().contains("Super")));
+      // TODO(b/70169921): introduce KmFunction subject and make sure extension exists.
     });
 
     Path libJar = compileResult.writeToZip();
@@ -138,6 +138,7 @@ public class MetadataRenameInExtensionTest extends KotlinMetadataTestBase {
           supertype -> supertype.getFinalDescriptor().contains("Super")));
       assertTrue(superTypes.stream().anyMatch(
           supertype -> supertype.getFinalDescriptor().equals(sup.getFinalDescriptor())));
+      // TODO(b/70169921): introduce KmFunction subject and make sure extension exists.
     });
 
     Path libJar = compileResult.writeToZip();
