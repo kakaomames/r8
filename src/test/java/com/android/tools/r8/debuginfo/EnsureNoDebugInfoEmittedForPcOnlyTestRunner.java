@@ -7,7 +7,7 @@ package com.android.tools.r8.debuginfo;
 import static com.android.tools.r8.Collectors.toSingle;
 import static com.android.tools.r8.utils.codeinspector.Matchers.isInlineFrame;
 import static com.android.tools.r8.utils.codeinspector.Matchers.isInlineStack;
-import static com.android.tools.r8.utils.codeinspector.Matchers.isStackTrace;
+import static com.android.tools.r8.utils.codeinspector.Matchers.isTopOfStackTrace;
 import static junit.framework.TestCase.assertEquals;
 import static junit.framework.TestCase.assertNull;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -58,14 +58,14 @@ public class EnsureNoDebugInfoEmittedForPcOnlyTestRunner extends TestBase {
     testForR8(parameters.getBackend())
         .addProgramClasses(MAIN)
         .addKeepMainRule(MAIN)
-        .addKeepAttributes("LineNumberTable")
+        .addKeepAttributeLineNumberTable()
         .setMinApi(parameters.getApiLevel())
         .addOptionsModification(
             internalOptions -> {
               // TODO(b/37830524): Remove when activated.
               internalOptions.enablePcDebugInfoOutput = true;
             })
-        .run(parameters.getRuntime(), EnsureNoDebugInfoEmittedForPcOnlyTest.class)
+        .run(parameters.getRuntime(), MAIN)
         .inspectOriginalStackTrace(
             (stackTrace, inspector) -> {
               assertEquals(MAIN.getTypeName(), stackTrace.get(0).className);
@@ -99,7 +99,7 @@ public class EnsureNoDebugInfoEmittedForPcOnlyTestRunner extends TestBase {
               assertThat(retraceResult, isInlineStack(inlineStack));
               assertThat(
                   retraceResult,
-                  isStackTrace(
+                  isTopOfStackTrace(
                       stackTrace,
                       ImmutableList.of(INLINED_DEX_PC, INLINED_DEX_PC, INLINED_DEX_PC)));
             });
