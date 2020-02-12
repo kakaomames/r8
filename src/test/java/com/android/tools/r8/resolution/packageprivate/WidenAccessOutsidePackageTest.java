@@ -92,7 +92,6 @@ public class WidenAccessOutsidePackageTest extends TestBase {
     testForR8(parameters.getBackend())
         .addProgramClasses(A.class, B.class, C.class, Main.class)
         .setMinApi(parameters.getApiLevel())
-        .noMinification()
         .addKeepMainRule(Main.class)
         .run(parameters.getRuntime(), Main.class)
         .assertSuccessWithOutputLines(EXPECTED_DALVIK);
