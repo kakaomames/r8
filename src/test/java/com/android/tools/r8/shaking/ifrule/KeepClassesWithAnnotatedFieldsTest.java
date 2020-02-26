@@ -43,7 +43,6 @@ public class KeepClassesWithAnnotatedFieldsTest extends TestBase {
             "-keepclassmembers class * {",
             "  @" + typeName(MyAnnotation.class) + " <fields>;",
             "}")
-        .addKeepRuntimeVisibleAnnotations()
         .enableInliningAnnotations()
         .enableMemberValuePropagationAnnotations()
         .setMinApi(parameters.getApiLevel())
