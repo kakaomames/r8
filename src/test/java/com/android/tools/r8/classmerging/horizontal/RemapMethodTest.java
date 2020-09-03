@@ -26,14 +26,13 @@ public class RemapMethodTest extends HorizontalClassMergingTestBase {
         .addOptionsModification(
             options -> {
               options.enableHorizontalClassMerging = enableHorizontalClassMerging;
-              options.enableVerticalClassMerging = false;
             })
         .enableInliningAnnotations()
         .enableNeverClassInliningAnnotations()
         .setMinApi(parameters.getApiLevel())
         .compile()
-        // .run(parameters.getRuntime(), Main.class)
-        // .assertSuccessWithOutputLines("foo", "foo", "bar", "bar")
+        .run(parameters.getRuntime(), Main.class)
+        .assertSuccessWithOutputLines("foo", "foo", "bar", "bar")
         .inspect(
             codeInspector -> {
               assertThat(codeInspector.clazz(A.class), isPresent());
