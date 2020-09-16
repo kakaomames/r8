@@ -50,12 +50,16 @@ public class MergedConstructorForwardingTest extends HorizontalClassMergingTestB
                     aClassSubject.uniqueFieldWithName(ClassMerger.CLASS_ID_FIELD_NAME);
                 assertThat(classIdFieldSubject, isPresent());
 
-                MethodSubject firstInitSubject = aClassSubject.init("int");
+                ClassSubject synthesizedClass = getSynthesizedArgumentClassSubject(codeInspector);
+
+                MethodSubject firstInitSubject =
+                    aClassSubject.init(synthesizedClass.getFinalName(), "int");
                 assertThat(firstInitSubject, isPresent());
                 assertThat(
                     firstInitSubject, writesInstanceField(classIdFieldSubject.getFieldReference()));
 
-                MethodSubject otherInitSubject = aClassSubject.init("long", "int");
+                MethodSubject otherInitSubject =
+                    aClassSubject.init("long", synthesizedClass.getFinalName(), "int");
                 assertThat(otherInitSubject, isPresent());
                 assertThat(
                     otherInitSubject, writesInstanceField(classIdFieldSubject.getFieldReference()));
