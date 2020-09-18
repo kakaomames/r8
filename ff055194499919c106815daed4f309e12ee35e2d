@@ -16,6 +16,23 @@
       "revId": "ff055194499919c106815daed4f309e12ee35e2d",
       "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
       "unresolved": false
+    },
+    {
+      "key": {
+        "uuid": "1f8cf591_816a5f52",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 1682497
+      },
+      "writtenOn": "2020-09-18T09:58:20Z",
+      "side": 1,
+      "message": "\u003e Patch Set 1: Code-Review+2\n\u003e \n\u003e Auto Code-Review +2 from Automerger.\n\n",
+      "revId": "ff055194499919c106815daed4f309e12ee35e2d",
+      "serverId": "85c56323-6fa9-3386-8a01-6480fb634889",
+      "unresolved": false
     }
   ]
 }
