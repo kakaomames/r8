@@ -18,6 +18,7 @@ public class NonReboundFieldAccessOnMergedClassTestClasses {
     }
   }
 
+  @NoVerticalClassMerging
   public static class B extends A {
 
     public B(String greeting) {
