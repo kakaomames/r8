@@ -44,7 +44,6 @@ public class OverrideDefaultMethodTest extends HorizontalClassMergingTestBase {
             });
   }
 
-  @NoVerticalClassMerging
   interface I {
     @NeverInline
     default void m() {
