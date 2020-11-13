@@ -125,10 +125,19 @@ public class CompareToVisitorWithTypeEquivalence extends CompareToVisitor {
     }
 
     @Override
-    public <S> ItemSpecification<T> withCustomItem(
-        Function<T, S> getter, CompareToAccept<S> compare, HashingAccept<S> hasher) {
+    protected <S> ItemSpecification<T> withConditionalCustomItem(
+        Predicate<T> predicate,
+        Function<T, S> getter,
+        CompareToAccept<S> compare,
+        HashingAccept<S> hasher) {
       if (parent.order == 0) {
-        compare.accept(getter.apply(item1), getter.apply(item2), parent);
+        boolean test1 = predicate.test(item1);
+        boolean test2 = predicate.test(item2);
+        if (test1 && test2) {
+          compare.accept(getter.apply(item1), getter.apply(item2), parent);
+        } else {
+          parent.visitBool(test1, test2);
+        }
       }
       return this;
     }
