@@ -4,12 +4,14 @@
 
 package com.android.tools.r8.ir.optimize.string;
 
-import static com.android.tools.r8.utils.codeinspector.CodeMatchers.invokesMethodWithName;
+import static com.android.tools.r8.utils.codeinspector.CodeMatchers.instantiatesClass;
+import static com.android.tools.r8.utils.codeinspector.Matchers.notIf;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 import com.android.tools.r8.TestBase;
 import com.android.tools.r8.TestParameters;
 import com.android.tools.r8.TestParametersCollection;
+import com.android.tools.r8.utils.codeinspector.MethodSubject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -36,10 +38,12 @@ public class UnusedStringBuilderWithAppendObjectTest extends TestBase {
         .setMinApi(parameters.getApiLevel())
         .compile()
         .inspect(
-            inspector ->
-                // TODO(b/174285670): StringBuilder should be removed.
-                assertThat(
-                    inspector.clazz(Main.class).mainMethod(), invokesMethodWithName("append")))
+            inspector -> {
+              MethodSubject mainMethod = inspector.clazz(Main.class).mainMethod();
+              assertThat(
+                  mainMethod,
+                  notIf(instantiatesClass(StringBuilder.class), canUseJavaUtilObjects(parameters)));
+            })
         .run(parameters.getRuntime(), Main.class)
         .assertSuccessWithEmptyOutput();
   }
