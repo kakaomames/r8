@@ -6,6 +6,7 @@ package com.android.tools.r8.ir.analysis.inlining;
 
 import com.android.tools.r8.ir.code.InvokeMethod;
 
+/** Constraint that is never satisfied. */
 public class NeverSimpleInliningConstraint extends SimpleInliningConstraint {
 
   public static final NeverSimpleInliningConstraint INSTANCE = new NeverSimpleInliningConstraint();
