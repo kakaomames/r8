@@ -8,6 +8,7 @@ import com.android.tools.r8.graph.ProgramMethod;
 import com.android.tools.r8.synthesis.SyntheticNaming.SyntheticKind;
 import com.android.tools.r8.utils.structural.RepresentativeMap;
 import com.google.common.hash.Hasher;
+import java.util.function.Consumer;
 
 /**
  * Definition of a synthetic method item.
@@ -15,7 +16,9 @@ import com.google.common.hash.Hasher;
  * <p>This class is internal to the synthetic items collection, thus package-protected.
  */
 class SyntheticMethodDefinition
-    extends SyntheticDefinition<SyntheticMethodReference, SyntheticMethodDefinition> {
+    extends SyntheticDefinition<
+        SyntheticMethodReference, SyntheticMethodDefinition, DexProgramClass>
+    implements SyntheticProgramDefinition {
 
   private final ProgramMethod method;
 
@@ -24,8 +27,25 @@ class SyntheticMethodDefinition
     this.method = method;
   }
 
+  @Override
+  public void apply(
+      Consumer<SyntheticMethodDefinition> onMethod,
+      Consumer<SyntheticProgramClassDefinition> onClass) {
+    onMethod.accept(this);
+  }
+
   public ProgramMethod getMethod() {
     return method;
+  }
+
+  @Override
+  public boolean isProgramDefinition() {
+    return true;
+  }
+
+  @Override
+  public SyntheticProgramDefinition asProgramDefinition() {
+    return this;
   }
 
   @Override
@@ -34,7 +54,7 @@ class SyntheticMethodDefinition
   }
 
   @Override
-  DexProgramClass getHolder() {
+  public DexProgramClass getHolder() {
     return method.getHolder();
   }
 
