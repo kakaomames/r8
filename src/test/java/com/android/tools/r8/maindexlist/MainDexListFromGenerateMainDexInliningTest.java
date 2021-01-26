@@ -80,7 +80,6 @@ public class MainDexListFromGenerateMainDexInliningTest extends TestBase {
             .enableInliningAnnotations()
             .enableNoHorizontalClassMergingAnnotations()
             .enableNoStaticClassMergingAnnotations()
-            .noMinification()
             .setMinApi(parameters.getApiLevel())
             .compile();
 
